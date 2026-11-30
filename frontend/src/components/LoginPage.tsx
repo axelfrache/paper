@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { KeyRound, Moon, Sun } from "lucide-react";
+import { ArrowLeft, Check, Copy, KeyRound, Moon, Sun } from "lucide-react";
 import { APIError, loginWithPassword, registerWithPassword } from "../lib/api";
 import type { AuthConfig } from "../types/auth";
 
@@ -11,72 +11,299 @@ type LoginPageProps = {
   onToggleTheme: () => void;
 };
 
+const REPOSITORY = "https://github.com/axelfrache/paper";
+const SIGN_IN_URL = "/api/auth/login";
+
+const installs = [
+  {
+    id: "docker",
+    label: "Docker Compose",
+    code: `git clone ${REPOSITORY}\ncd paper\ncp .env.example .env\ndocker compose up -d --build`,
+    note: "Starts Paper and PostgreSQL with persistent volumes. Open localhost:5173, health check on /api/health.",
+  },
+  {
+    id: "binary",
+    label: "Standalone binary",
+    code: `git clone ${REPOSITORY}\ncd paper\n./scripts/build-standalone.sh\n./backend/bin/paper`,
+    note: "Builds the frontend into a single Go binary. Point DATABASE_URL at your PostgreSQL; Node.js and pnpm are only needed to build.",
+  },
+] as const;
+
+const features = [
+  {
+    image: "organize",
+    title: "Write and organize",
+    text: "Markdown that looks like the final page. Folders, tags, search, image uploads and undo.",
+    alt: "The Paper notes list with folders and tags next to a note",
+  },
+  {
+    image: "diagram",
+    title: "Draw inside your notes",
+    text: "Flat and isometric diagrams that stay editable, or generate one from a description.",
+    alt: "An isometric infrastructure diagram embedded in a note",
+  },
+  {
+    image: "assistant",
+    title: "Ask Paper",
+    text: "Summarize, extract tasks or rewrite a note, a selection or your whole library. Optional, and every change can be undone.",
+    alt: "The Ask Paper assistant answering a question about a note",
+  },
+] as const;
+
+const specs = [
+  ["Auth", "Local accounts or OIDC (Keycloak, Authentik…)"],
+  ["AI", "Off by default · Ollama or any OpenAI-compatible API"],
+  ["Storage", "Filesystem or S3"],
+  ["Install", "PWA on desktop and mobile"],
+] as const;
+
 export function LoginPage({
   config,
   theme,
   error,
   onToggleTheme,
 }: LoginPageProps) {
-  const isDev = config.provider === "dev";
   const isLocal = config.provider === "local";
+  const [localForm, setLocalForm] = useState(false);
+
+  if (isLocal && localForm) {
+    return (
+      <div className="login-page">
+        <header className="login-header">
+          <button
+            type="button"
+            className="login-back"
+            onClick={() => setLocalForm(false)}
+          >
+            <ArrowLeft size={15} />
+            Back
+          </button>
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        </header>
+        <main className="login-main">
+          <LocalLogin registrationEnabled={config.registrationEnabled} />
+        </main>
+      </div>
+    );
+  }
+
+  const signIn = isLocal
+    ? { onClick: () => setLocalForm(true) }
+    : { href: SIGN_IN_URL };
 
   return (
-    <div className="login-page">
-      <header className="login-header">
-        <img
-          src={
-            theme === "dark" ? "/paper-lockup-dark.svg" : "/paper-lockup.svg"
-          }
-          alt="Paper"
-        />
+    <div className="landing">
+      <div className="landing-inner">
+        <header className="landing-header">
+          <img
+            className="landing-logo"
+            src={
+              theme === "dark" ? "/paper-lockup-dark.svg" : "/paper-lockup.svg"
+            }
+            alt="Paper"
+          />
+          <nav>
+            <a href="#self-host">Self-host</a>
+            <a href={REPOSITORY}>GitHub</a>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+            <SignInLink className="landing-button small" {...signIn}>
+              Sign in
+            </SignInLink>
+          </nav>
+        </header>
+
+        <section className="landing-hero">
+          <span className="landing-pill">Self-hosted · MIT licensed</span>
+          <h1>Notes and diagrams, on your own server.</h1>
+          <p>
+            A WYSIWYG Markdown editor with editable diagrams and optional AI
+            assistance. Runs on your hardware, with your database.
+          </p>
+          {error ? (
+            <div className="login-error" role="alert">
+              Authentication could not be completed. Try again.
+            </div>
+          ) : null}
+          <div className="landing-actions">
+            <SignInLink className="landing-button" {...signIn}>
+              Open Paper
+            </SignInLink>
+            <a className="landing-button secondary" href="#self-host">
+              Host it yourself
+            </a>
+          </div>
+        </section>
+
+        <figure className="landing-shot">
+          <Screenshot
+            name="editor"
+            theme={theme}
+            alt="A Paper note with formatted text and an embedded diagram"
+          />
+        </figure>
+
+        <section className="landing-features">
+          {features.map((feature) => (
+            <article key={feature.image}>
+              <div className="landing-feature-shot">
+                <Screenshot
+                  name={feature.image}
+                  theme={theme}
+                  alt={feature.alt}
+                />
+              </div>
+              <h2>{feature.title}</h2>
+              <p>{feature.text}</p>
+            </article>
+          ))}
+        </section>
+
+        <section id="self-host" className="landing-selfhost">
+          <div className="landing-selfhost-copy">
+            <h2>Runs wherever you do.</h2>
+            <p>
+              One Go binary with the frontend embedded, backed by PostgreSQL.
+              Store images on disk or any S3-compatible service.
+            </p>
+            <dl>
+              {specs.map(([term, value]) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+          <InstallSnippets />
+        </section>
+
+        <footer className="landing-footer">
+          <span>MIT · © 2026 Axel Frache</span>
+          <a href={REPOSITORY}>GitHub</a>
+          <SignInLink className="landing-footer-link" {...signIn}>
+            Sign in
+          </SignInLink>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+function SignInLink({
+  className,
+  href,
+  onClick,
+  children,
+}: {
+  className: string;
+  href?: string;
+  onClick?: () => void;
+  children: string;
+}) {
+  if (onClick)
+    return (
+      <button type="button" className={className} onClick={onClick}>
+        {children}
+      </button>
+    );
+  return (
+    <a className={className} href={href}>
+      {children}
+    </a>
+  );
+}
+
+function ThemeToggle({
+  theme,
+  onToggle,
+}: {
+  theme: "light" | "dark";
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="landing-theme"
+      onClick={onToggle}
+      aria-label={
+        theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+      }
+    >
+      {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+    </button>
+  );
+}
+
+function Screenshot({
+  name,
+  theme,
+  alt,
+}: {
+  name: string;
+  theme: "light" | "dark";
+  alt: string;
+}) {
+  return (
+    <img
+      src={`/landing/${name}-${theme}.webp`}
+      alt={alt}
+      loading={name === "editor" ? "eager" : "lazy"}
+      decoding="async"
+    />
+  );
+}
+
+function InstallSnippets() {
+  const [tab, setTab] = useState<(typeof installs)[number]["id"]>("docker");
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const current = installs.find((item) => item.id === tab) ?? installs[0];
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(current.code);
+      setCopied(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="landing-terminal">
+      <div className="landing-terminal-bar" role="tablist">
+        {installs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={item.id === tab}
+            onClick={() => {
+              setTab(item.id);
+              setCopied(false);
+            }}
+          >
+            {item.label}
+          </button>
+        ))}
         <button
           type="button"
-          onClick={onToggleTheme}
-          aria-label={
-            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-          }
+          className="landing-copy"
+          onClick={() => void copy()}
+          aria-label="Copy commands"
         >
-          {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          <span className="landing-copy-label">
+            {copied ? "Copied" : "Copy"}
+          </span>
         </button>
-      </header>
-
-      <main className="login-main">
-        {isLocal ? (
-          <LocalLogin registrationEnabled={config.registrationEnabled} />
-        ) : (
-          <section className="login-panel">
-            <div className="login-copy">
-              <h1>Welcome back</h1>
-              <p>Sign in to open your notes.</p>
-            </div>
-
-            <div className="login-card">
-              <a className="login-primary" href="/api/auth/login">
-                <KeyRound size={16} strokeWidth={1.8} />
-                {isDev ? "Continue locally" : "Continue to sign in"}
-              </a>
-              <p>
-                {isDev
-                  ? "Local development identity"
-                  : "You'll be redirected to sign in securely"}
-              </p>
-            </div>
-
-            {error ? (
-              <div className="login-error">
-                Authentication could not be completed. Try again.
-              </div>
-            ) : null}
-
-            {!isDev && config.registrationEnabled ? (
-              <div className="login-switch">
-                <span>New to Paper?</span>
-                <a href="/api/auth/login?mode=register">Create an account</a>
-              </div>
-            ) : null}
-          </section>
-        )}
-      </main>
+      </div>
+      <div className="landing-terminal-body">
+        <pre>{current.code}</pre>
+        <p>{current.note}</p>
+      </div>
     </div>
   );
 }
