@@ -123,7 +123,7 @@ describe("LoginPage", () => {
       registrationEnabled: true,
       aiEnabled: true,
     });
-    const video = host.querySelector<HTMLVideoElement>(".landing-shot video");
+    const video = host.querySelector<HTMLVideoElement>(".landing-window video");
     expect(video?.querySelector("source")?.getAttribute("src")).toBe(
       "/landing/hero-light.mp4",
     );
@@ -142,9 +142,9 @@ describe("LoginPage", () => {
         registrationEnabled: true,
         aiEnabled: true,
       });
-      expect(still.querySelector(".landing-shot video")).toBeNull();
+      expect(still.querySelector(".landing-window video")).toBeNull();
       expect(
-        still.querySelector(".landing-shot img")?.getAttribute("src"),
+        still.querySelector(".landing-window img")?.getAttribute("src"),
       ).toBe("/landing/editor-light.webp");
     } finally {
       window.matchMedia = original;

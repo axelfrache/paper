@@ -33,19 +33,34 @@ const features = [
   {
     image: "organize",
     title: "Write and organize",
-    text: "Markdown that looks like the final page. Folders, tags, search, image uploads and undo.",
-    alt: "The Paper notes list with folders and tags next to a note",
+    text: "Markdown that looks like the final page, with everything you need to find it again.",
+    points: [
+      "Color-coded folders and tags",
+      "Search, with #tag filters",
+      "Image uploads, undo and redo",
+    ],
+    alt: "The Paper sidebar with folders and tags next to the notes list",
   },
   {
     image: "diagram",
     title: "Draw inside your notes",
-    text: "Flat and isometric diagrams that stay editable, or generate one from a description.",
-    alt: "An isometric infrastructure diagram embedded in a note",
+    text: "Diagrams live inside the note and stay editable, never as a flat image.",
+    points: [
+      "Flat and isometric canvases",
+      "Cloud, Kubernetes and infrastructure icons",
+      "Generate one from a description",
+    ],
+    alt: "An isometric infrastructure diagram open in the Paper diagram editor",
   },
   {
     image: "assistant",
     title: "Ask Paper",
-    text: "Summarize, extract tasks or rewrite a note, a selection or your whole library. Optional, and every change can be undone.",
+    text: "An optional assistant that reads your notes and proposes changes you can review.",
+    points: [
+      "A note, a selection or your whole library",
+      "Summarize, extract tasks, rewrite",
+      "Nothing changes until you apply it",
+    ],
     alt: "The Ask Paper assistant answering a question about a note",
   },
 ] as const;
@@ -134,12 +149,22 @@ export function LoginPage({
           </div>
         </section>
 
-        <figure className="landing-shot">
-          <HeroMedia theme={theme} />
-        </figure>
+        <section className="landing-demo" aria-label="Paper in action">
+          <div className="landing-window">
+            <div className="landing-window-bar" aria-hidden="true">
+              <span className="landing-window-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span className="landing-window-url">paper.example.com</span>
+            </div>
+            <HeroMedia theme={theme} />
+          </div>
+        </section>
 
-        <section className="landing-features">
-          {features.map((feature) => (
+        <section id="features" className="landing-features">
+          {features.map((feature, index) => (
             <article key={feature.image}>
               <div className="landing-feature-shot">
                 <Screenshot
@@ -148,8 +173,18 @@ export function LoginPage({
                   alt={feature.alt}
                 />
               </div>
-              <h2>{feature.title}</h2>
-              <p>{feature.text}</p>
+              <div className="landing-feature-copy">
+                <span className="landing-feature-index">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <h2>{feature.title}</h2>
+                <p>{feature.text}</p>
+                <ul>
+                  {feature.points.map((point) => (
+                    <li key={point}>{point}</li>
+                  ))}
+                </ul>
+              </div>
             </article>
           ))}
         </section>
