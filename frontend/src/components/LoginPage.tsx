@@ -135,11 +135,7 @@ export function LoginPage({
         </section>
 
         <figure className="landing-shot">
-          <Screenshot
-            name="editor"
-            theme={theme}
-            alt="A Paper note with formatted text and an embedded diagram"
-          />
+          <HeroMedia theme={theme} />
         </figure>
 
         <section className="landing-features">
@@ -247,9 +243,56 @@ function Screenshot({
     <img
       src={`/landing/${name}-${theme}.webp`}
       alt={alt}
-      loading={name === "editor" ? "eager" : "lazy"}
+      loading="lazy"
       decoding="async"
     />
+  );
+}
+
+function usePrefersReducedMotion() {
+  const query = "(prefers-reduced-motion: reduce)";
+  const [reduced, setReduced] = useState(
+    () => window.matchMedia?.(query).matches ?? false,
+  );
+  useEffect(() => {
+    const media = window.matchMedia?.(query);
+    if (!media) return;
+    const update = () => setReduced(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
+
+function HeroMedia({ theme }: { theme: "light" | "dark" }) {
+  const reduced = usePrefersReducedMotion();
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    element.muted = true;
+    void element.play?.()?.catch(() => {});
+  }, [theme, reduced]);
+  const alt =
+    "Paper in use: writing a note, moving a node in a diagram and asking Paper about the note";
+  if (reduced)
+    return (
+      <img src={`/landing/editor-${theme}.webp`} alt={alt} decoding="async" />
+    );
+  return (
+    <video
+      key={theme}
+      ref={video}
+      autoPlay
+      muted
+      loop
+      playsInline
+      preload="auto"
+      poster={`/landing/editor-${theme}.webp`}
+      aria-label={alt}
+    >
+      <source src={`/landing/hero-${theme}.mp4`} type="video/mp4" />
+    </video>
   );
 }
 

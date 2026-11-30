@@ -117,6 +117,40 @@ describe("LoginPage", () => {
     );
   });
 
+  it("plays the product video in the hero, or a still image when motion is reduced", () => {
+    const host = mount({
+      provider: "oidc",
+      registrationEnabled: true,
+      aiEnabled: true,
+    });
+    const video = host.querySelector<HTMLVideoElement>(".landing-shot video");
+    expect(video?.querySelector("source")?.getAttribute("src")).toBe(
+      "/landing/hero-light.mp4",
+    );
+    expect(video?.getAttribute("poster")).toBe("/landing/editor-light.webp");
+    act(() => root?.unmount());
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("reduce"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const still = mount({
+        provider: "oidc",
+        registrationEnabled: true,
+        aiEnabled: true,
+      });
+      expect(still.querySelector(".landing-shot video")).toBeNull();
+      expect(
+        still.querySelector(".landing-shot img")?.getAttribute("src"),
+      ).toBe("/landing/editor-light.webp");
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it("switches the install snippet between Docker and the standalone binary", () => {
     const host = mount({
       provider: "oidc",
