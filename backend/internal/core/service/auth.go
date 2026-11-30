@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ func newAuth(sessions port.SessionRepository, config AuthConfig) (*Auth, error) 
 		config.SessionTTL = 30 * 24 * time.Hour
 	}
 	if config.LoginTTL <= 0 {
-		config.LoginTTL = 5 * time.Minute
+		config.LoginTTL = 30 * time.Minute
 	}
 	key := sha256.Sum256([]byte(config.Secret))
 	block, err := aes.NewCipher(key[:])
@@ -126,6 +127,7 @@ func (s *Auth) BeginLogin(register bool, returnTo string) (domain.LoginStart, er
 	return domain.LoginStart{
 		URL:        s.provider.AuthorizationURL(state, nonce, challenge, register),
 		StateToken: stateToken,
+		ExpiresAt:  payload.Expires,
 	}, nil
 }
 
@@ -142,6 +144,7 @@ func (s *Auth) CompleteLogin(ctx context.Context, stateToken, state, code string
 	}
 	user, tokens, err := s.provider.Exchange(ctx, code, login.Verifier, login.Nonce)
 	if err != nil {
+		log.Printf("auth: code exchange with the identity provider failed: %v", err)
 		return domain.LoginResult{}, domain.NewUnauthorizedError("Authentication could not be completed.")
 	}
 	if strings.TrimSpace(user.ID) == "" {

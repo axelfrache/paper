@@ -1,6 +1,7 @@
 package http
 
 import (
+	"log"
 	stdhttp "net/http"
 	"strconv"
 	"strings"
@@ -12,6 +13,8 @@ import (
 
 const sessionCookieName = "paper_session"
 const loginStateCookieName = "paper_login"
+const loginRetryCookieName = "paper_login_retry"
+const callbackPath = "/api/auth/callback"
 
 type AuthHTTPConfig struct {
 	CookieSecure bool
@@ -59,28 +62,53 @@ func (h *AuthHandler) Login(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	stdhttp.SetCookie(w, &stdhttp.Cookie{
-		Name: loginStateCookieName, Value: start.StateToken, Path: "/api/auth/callback",
+		Name: loginStateCookieName, Value: start.StateToken, Path: callbackPath,
 		HttpOnly: true, Secure: h.config.CookieSecure, SameSite: stdhttp.SameSiteLaxMode,
-		MaxAge: 300,
+		MaxAge: max(int(time.Until(start.ExpiresAt).Seconds()), 1),
 	})
 	stdhttp.Redirect(w, r, start.URL, stdhttp.StatusFound)
 }
 
 func (h *AuthHandler) Callback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	stateCookie, err := r.Cookie(loginStateCookieName)
-	if err != nil || r.URL.Query().Get("error") != "" {
-		h.clearLoginCookie(w)
-		stdhttp.Redirect(w, r, "/?authError=login", stdhttp.StatusFound)
-		return
+	query := r.URL.Query()
+	providerError := query.Get("error")
+	var result domain.LoginResult
+	reason := ""
+	stateCookie, cookieErr := r.Cookie(loginStateCookieName)
+	switch {
+	case providerError != "":
+		reason = "identity provider returned " + strconv.Quote(truncate(providerError, 64)) +
+			": " + strconv.Quote(truncate(query.Get("error_description"), 200))
+	case cookieErr != nil:
+		reason = "login state cookie is missing or expired"
+	default:
+		var err error
+		result, err = h.service.CompleteLogin(r.Context(), stateCookie.Value, query.Get("state"), query.Get("code"))
+		if err != nil {
+			reason = err.Error()
+		}
 	}
-	result, err := h.service.CompleteLogin(r.Context(), stateCookie.Value, r.URL.Query().Get("state"), r.URL.Query().Get("code"))
 	h.clearLoginCookie(w)
-	if err != nil {
-		stdhttp.Redirect(w, r, "/?authError=login", stdhttp.StatusFound)
+	if reason == "" {
+		h.clearRetryCookie(w)
+		h.setSessionCookie(w, result.SessionToken)
+		stdhttp.Redirect(w, r, result.ReturnTo, stdhttp.StatusFound)
 		return
 	}
-	h.setSessionCookie(w, result.SessionToken)
-	stdhttp.Redirect(w, r, result.ReturnTo, stdhttp.StatusFound)
+	_, alreadyRetried := r.Cookie(loginRetryCookieName)
+	retry := alreadyRetried != nil && providerError != "access_denied"
+	log.Printf("auth: login callback failed (retrying: %t): %s", retry, reason)
+	if retry {
+		stdhttp.SetCookie(w, &stdhttp.Cookie{
+			Name: loginRetryCookieName, Value: "1", Path: callbackPath,
+			HttpOnly: true, Secure: h.config.CookieSecure, SameSite: stdhttp.SameSiteLaxMode,
+			MaxAge: 120,
+		})
+		stdhttp.Redirect(w, r, "/api/auth/login", stdhttp.StatusFound)
+		return
+	}
+	h.clearRetryCookie(w)
+	stdhttp.Redirect(w, r, "/?authError=login", stdhttp.StatusFound)
 }
 
 type passwordCredentialsDTO struct {
@@ -160,10 +188,25 @@ func (h *AuthHandler) Logout(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 }
 
 func (h *AuthHandler) clearLoginCookie(w stdhttp.ResponseWriter) {
+	h.clearCookie(w, loginStateCookieName)
+}
+
+func (h *AuthHandler) clearRetryCookie(w stdhttp.ResponseWriter) {
+	h.clearCookie(w, loginRetryCookieName)
+}
+
+func (h *AuthHandler) clearCookie(w stdhttp.ResponseWriter, name string) {
 	stdhttp.SetCookie(w, &stdhttp.Cookie{
-		Name: loginStateCookieName, Value: "", Path: "/api/auth/callback",
+		Name: name, Value: "", Path: callbackPath,
 		HttpOnly: true, Secure: h.config.CookieSecure, SameSite: stdhttp.SameSiteLaxMode, MaxAge: -1,
 	})
+}
+
+func truncate(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return text[:limit]
 }
 
 func requireAuth(service port.AuthService, next stdhttp.Handler) stdhttp.Handler {

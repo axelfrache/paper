@@ -58,6 +58,7 @@ type Session struct {
 type LoginStart struct {
 	URL        string
 	StateToken string
+	ExpiresAt  time.Time
 }
 
 type LoginResult struct {
