@@ -200,7 +200,7 @@ function render(target: Note, _unused: null, onBackToNotes = vi.fn(), onContentC
   );
 }
 
-function mount(_unused: null, aiEnabled = true) {
+function mount(_unused: null, aiEnabled = true, shown: Note = note) {
   const host = document.createElement("div");
   const onOpenAssistant = vi.fn();
   const onBackToNotes = vi.fn();
@@ -209,8 +209,9 @@ function mount(_unused: null, aiEnabled = true) {
   act(() => {
     root?.render(
       <NoteEditor
-        note={note}
+        note={shown}
         tagDraft=""
+        onShare={vi.fn()}
         onOpenAssistant={onOpenAssistant}
         titleFocusRequest={null}
         contentFocusRequest={null}
@@ -237,6 +238,24 @@ function mount(_unused: null, aiEnabled = true) {
   });
   return { host, onOpenAssistant, onBackToNotes };
 }
+
+describe("shared notes", () => {
+  it("renders a viewer's note read-only without owner actions", () => {
+    const { host } = mount(null, false, { ...note, role: "viewer" });
+    expect(host.querySelector<HTMLInputElement>(".editor-title")?.readOnly).toBe(true);
+    expect(host.querySelector(".editor-readonly-content")?.textContent).toContain("PostgreSQL");
+    expect(host.querySelector('[contenteditable="true"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Delete"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Share"]')).not.toBeNull();
+  });
+
+  it("lets an editor write but not delete", () => {
+    const { host } = mount(null, false, { ...note, role: "editor" });
+    expect(host.querySelector<HTMLInputElement>(".editor-title")?.readOnly).toBe(false);
+    expect(host.querySelector(".editor-readonly-content")).toBeNull();
+    expect(host.querySelector('[aria-label="Delete"]')).toBeNull();
+  });
+});
 
 describe("diagram edits in the note", () => {
   function setup() {

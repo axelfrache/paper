@@ -1,0 +1,81 @@
+package postgres
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/axelfrache/paper/backend/internal/core/domain"
+)
+
+func TestNoteSharingQueries(t *testing.T) {
+	pool := accountTestPool(t)
+	ctx := context.Background()
+	notes := &NoteRepository{pool: pool}
+	sessions := &SessionRepository{pool: pool}
+	for _, id := range []string{"owner", "editor", "viewer"} {
+		err := sessions.Save(ctx, domain.Session{ID: "s-" + id, User: domain.User{ID: id, Email: id + "@Example.com", Name: id},
+			ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(), UpdatedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	note, err := notes.Create(ctx, "owner", domain.NoteDraft{Title: "Plan", Favorite: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `insert into note_images (id,note_id,owner_id,storage_key,created_at) values ('img',$1,'owner','images/img',now())`, note.ID); err != nil {
+		t.Fatal(err)
+	}
+	for user, role := range map[string]domain.NoteRole{"editor": domain.NoteRoleEditor, "viewer": domain.NoteRoleViewer} {
+		found, err := notes.FindUserByEmail(ctx, user+"@example.COM")
+		if err != nil || found.UserID != user {
+			t.Fatalf("find %s = %#v, %v", user, found, err)
+		}
+		found.Role = role
+		if err := notes.SaveShare(ctx, note.ID, found); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	listed, err := notes.List(ctx, "viewer")
+	if err != nil || len(listed) != 1 || listed[0].Role != domain.NoteRoleViewer || listed[0].Favorite || listed[0].OwnerID != "owner" {
+		t.Fatalf("viewer list = %#v, %v", listed, err)
+	}
+	if _, err := notes.Update(ctx, "viewer", note.ID, domain.NoteDraft{Title: "x"}); err == nil {
+		t.Fatal("viewer updated the note")
+	}
+	updated, err := notes.Update(ctx, "editor", note.ID, domain.NoteDraft{Title: "Edited"})
+	if err != nil || updated.Title != "Edited" || updated.Role != domain.NoteRoleEditor {
+		t.Fatalf("editor update = %#v, %v", updated, err)
+	}
+	owned, err := notes.GetByID(ctx, "owner", note.ID)
+	if err != nil || !owned.Favorite || owned.Role != domain.NoteRoleOwner {
+		t.Fatalf("owner view = %#v, %v", owned, err)
+	}
+	if _, err := notes.GetImage(ctx, "viewer", "img"); err != nil {
+		t.Fatalf("viewer image: %v", err)
+	}
+	if _, err := notes.GetImage(ctx, "stranger", "img"); err == nil {
+		t.Fatal("stranger read the image")
+	}
+	shares, err := notes.ListShares(ctx, note.ID)
+	if err != nil || len(shares) != 2 || shares[0].Email == "" {
+		t.Fatalf("shares = %#v, %v", shares, err)
+	}
+	if err := notes.DeleteShare(ctx, note.ID, "viewer"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notes.GetByID(ctx, "viewer", note.ID); err == nil {
+		t.Fatal("revoked viewer still reads the note")
+	}
+	if err := notes.Delete(ctx, "owner", note.ID); err != nil {
+		t.Fatal(err)
+	}
+	if listed, _ := notes.List(ctx, "editor"); len(listed) != 0 {
+		t.Fatalf("deleted note still shared: %#v", listed)
+	}
+	if _, err := notes.FindUserByEmail(ctx, "nobody@example.com"); err == nil {
+		t.Fatal("unknown email resolved")
+	}
+}

@@ -6,15 +6,47 @@ import (
 )
 
 type Note struct {
-	FolderID  *string
-	ID        string
-	OwnerID   string
-	Title     string
-	Content   string
-	Tags      []string
-	Favorite  bool
+	FolderID *string
+	ID       string
+	OwnerID  string
+	Title    string
+	Content  string
+	Tags     []string
+	Favorite bool
+	// Role is the requesting user's access to the note.
+	Role      NoteRole
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type NoteRole string
+
+const (
+	NoteRoleOwner        NoteRole = "owner"
+	NoteRoleCollaborator NoteRole = "collaborator"
+	NoteRoleEditor       NoteRole = "editor"
+	NoteRoleViewer       NoteRole = "viewer"
+)
+
+func (r NoteRole) CanEdit() bool {
+	return r == NoteRoleOwner || r == NoteRoleCollaborator || r == NoteRoleEditor
+}
+
+// CanShare reports whether the role may invite or remove other people.
+func (r NoteRole) CanShare() bool {
+	return r == NoteRoleOwner || r == NoteRoleCollaborator
+}
+
+// Grantable reports whether the role can be given to an invited user.
+func (r NoteRole) Grantable() bool {
+	return r == NoteRoleCollaborator || r == NoteRoleEditor || r == NoteRoleViewer
+}
+
+type NoteShare struct {
+	UserID string
+	Email  string
+	Name   string
+	Role   NoteRole
 }
 
 type NoteDraft struct {

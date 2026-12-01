@@ -48,6 +48,7 @@ func (r *NoteRepository) Create(ctx context.Context, ownerID string, draft domai
 		Content:   draft.Content,
 		Tags:      cloneTags(draft.Tags),
 		Favorite:  draft.Favorite,
+		Role:      domain.NoteRoleOwner,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -75,31 +76,36 @@ func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft d
 	if err != nil {
 		return domain.Note{}, err
 	}
-	row := r.pool.QueryRow(ctx, `
-		update notes
-		set title = $2, content = $3, tags = $4, favorite = $5, updated_at = $6
-		where id = $1 and owner_id = $7 and deleted_at is null
-		returning id, title, content, tags, favorite, created_at, updated_at, folder_id
+	command, err := r.pool.Exec(ctx, `
+		update notes n
+		set title = $2, content = $3, tags = $4, updated_at = $6,
+			favorite = case when n.owner_id = $7 then $5 else n.favorite end
+		where n.id = $1 and n.deleted_at is null and (n.owner_id = $7 or exists (
+			select 1 from note_shares s where s.note_id = n.id and s.user_id = $7 and s.role in ('editor', 'collaborator')))
 	`, id, draft.Title, draft.Content, tags, draft.Favorite, now, ownerID)
+	if err != nil {
+		return domain.Note{}, err
+	}
+	if command.RowsAffected() == 0 {
+		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
+	}
+	return r.GetByID(ctx, ownerID, id)
+}
+
+// noteColumns hides the owner's folder and favorite from people the note is shared with.
+const noteColumns = `n.id, n.title, n.content, n.tags, (n.favorite and n.owner_id = $1), n.created_at, n.updated_at,
+	case when n.owner_id = $1 then n.folder_id end, n.owner_id, coalesce(s.role, 'owner')`
+
+const noteAccess = `from notes n left join note_shares s on s.note_id = n.id and s.user_id = $1
+	where n.deleted_at is null and (n.owner_id = $1 or s.user_id is not null)`
+
+func (r *NoteRepository) GetByID(ctx context.Context, userID, id string) (domain.Note, error) {
+	row := r.pool.QueryRow(ctx, `select `+noteColumns+` `+noteAccess+` and n.id = $2`, userID, id)
 	return scanNote(row, id)
 }
 
-func (r *NoteRepository) GetByID(ctx context.Context, ownerID, id string) (domain.Note, error) {
-	row := r.pool.QueryRow(ctx, `
-		select id, title, content, tags, favorite, created_at, updated_at, folder_id
-		from notes
-		where id = $1 and owner_id = $2 and deleted_at is null
-	`, id, ownerID)
-	return scanNote(row, id)
-}
-
-func (r *NoteRepository) List(ctx context.Context, ownerID string) ([]domain.Note, error) {
-	rows, err := r.pool.Query(ctx, `
-		select id, title, content, tags, favorite, created_at, updated_at, folder_id
-		from notes
-		where owner_id = $1 and deleted_at is null
-		order by updated_at desc
-	`, ownerID)
+func (r *NoteRepository) List(ctx context.Context, userID string) ([]domain.Note, error) {
+	rows, err := r.pool.Query(ctx, `select `+noteColumns+` `+noteAccess+` order by n.updated_at desc`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +125,68 @@ func (r *NoteRepository) List(ctx context.Context, ownerID string) ([]domain.Not
 	return notes, nil
 }
 
+func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error) {
+	rows, err := r.pool.Query(ctx, `
+		select s.user_id, coalesce(d.email, ''), coalesce(d.display_name, ''), s.role
+		from note_shares s left join user_directory d on d.user_id = s.user_id
+		where s.note_id = $1
+		order by s.created_at
+	`, noteID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
+		var share domain.NoteShare
+		err := row.Scan(&share.UserID, &share.Email, &share.Name, &share.Role)
+		return share, err
+	})
+}
+
+func (r *NoteRepository) SaveShare(ctx context.Context, noteID string, share domain.NoteShare) error {
+	_, err := r.pool.Exec(ctx, `
+		insert into note_shares (note_id, user_id, role, created_at) values ($1, $2, $3, now())
+		on conflict (note_id, user_id) do update set role = excluded.role
+	`, noteID, share.UserID, share.Role)
+	return err
+}
+
+func (r *NoteRepository) DeleteShare(ctx context.Context, noteID, userID string) error {
+	command, err := r.pool.Exec(ctx, `delete from note_shares where note_id = $1 and user_id = $2`, noteID, userID)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() == 0 {
+		return domain.NewNotFoundError("This person does not have access to the note.")
+	}
+	return nil
+}
+
+func (r *NoteRepository) FindUserByEmail(ctx context.Context, email string) (domain.NoteShare, error) {
+	rows, err := r.pool.Query(ctx, `
+		select user_id, email, display_name from user_directory where lower(email) = lower($1) limit 2
+	`, email)
+	if err != nil {
+		return domain.NoteShare{}, err
+	}
+	users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
+		var user domain.NoteShare
+		err := row.Scan(&user.UserID, &user.Email, &user.Name)
+		return user, err
+	})
+	if err != nil {
+		return domain.NoteShare{}, err
+	}
+	switch len(users) {
+	case 0:
+		return domain.NoteShare{}, domain.NewNotFoundError("No Paper user has signed in with this email yet.")
+	case 1:
+		return users[0], nil
+	default:
+		// Ambiguous identities must not receive a note by guess.
+		return domain.NoteShare{}, domain.NewInvalidError("Several accounts use this email; sharing is not possible.")
+	}
+}
+
 func (r *NoteRepository) Delete(ctx context.Context, ownerID, id string) error {
 	command, err := r.pool.Exec(ctx, `update notes set deleted_at = now() where id = $1 and owner_id = $2 and deleted_at is null`, id, ownerID)
 	if err != nil {
@@ -135,7 +203,7 @@ func (r *NoteRepository) Restore(ctx context.Context, ownerID, id string) (domai
 		update notes
 		set deleted_at = null
 		where id = $1 and owner_id = $2 and deleted_at is not null and deleted_at > now() - interval '30 days'
-		returning id, title, content, tags, favorite, created_at, updated_at, folder_id
+		returning id, title, content, tags, favorite, created_at, updated_at, folder_id, owner_id, 'owner'
 	`, id, ownerID)
 	return scanNote(row, id)
 }
@@ -192,8 +260,10 @@ func (r *NoteRepository) GetImage(ctx context.Context, ownerID, imageID string) 
 	var image domain.NoteImageRecord
 	err := r.pool.QueryRow(ctx, `
 		select id, note_id, owner_id, storage_key, name, content_type, size
-		from note_images
-		where id = $1 and owner_id = $2
+		from note_images i
+		where i.id = $1 and (i.owner_id = $2 or exists (
+			select 1 from note_shares s join notes n on n.id = s.note_id
+			where s.note_id = i.note_id and s.user_id = $2 and n.deleted_at is null))
 	`, imageID, ownerID).Scan(&image.ID, &image.NoteID, &image.OwnerID, &image.StorageKey,
 		&image.Name, &image.ContentType, &image.Size)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -260,7 +330,10 @@ func (r *NoteRepository) migrate(ctx context.Context, legacyOwnerID string) erro
 		`alter table notes add column if not exists folder_id text references folders(id) on delete set null`,
 		`create index if not exists folders_owner_idx on folders(owner_id)`,
 		`create index if not exists notes_owner_folder_idx on notes(owner_id, folder_id)`,
-		`alter table notes add column if not exists deleted_at timestamptz`)
+		`alter table notes add column if not exists deleted_at timestamptz`,
+		`create table if not exists note_shares (note_id text not null references notes(id) on delete cascade, user_id text not null, role text not null check (role in ('viewer', 'editor', 'collaborator')), created_at timestamptz not null, primary key (note_id, user_id))`,
+		`create index if not exists note_shares_user_idx on note_shares(user_id)`,
+		userDirectoryTable)
 	for _, statement := range statements[:2] {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			return err
@@ -287,7 +360,7 @@ type noteScanner interface {
 func scanNote(scanner noteScanner, requestedID string) (domain.Note, error) {
 	var note domain.Note
 	var rawTags []byte
-	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID); err != nil {
+	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID, &note.OwnerID, &note.Role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", requestedID)
 		}

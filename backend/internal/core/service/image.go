@@ -42,8 +42,12 @@ func (s *Image) Upload(ctx context.Context, noteID string, upload domain.ImageUp
 	if err != nil {
 		return domain.NoteImage{}, err
 	}
-	if _, err := s.repo.GetByID(ctx, user.ID, noteID); err != nil {
+	note, err := s.repo.GetByID(ctx, user.ID, noteID)
+	if err != nil {
 		return domain.NoteImage{}, err
+	}
+	if !note.Role.CanEdit() {
+		return domain.NoteImage{}, domain.NewForbiddenError("You can only view this note.")
 	}
 	if len(upload.Data) == 0 {
 		return domain.NoteImage{}, domain.NewInvalidError("The image is empty.")
@@ -73,7 +77,7 @@ func (s *Image) Upload(ctx context.Context, noteID string, upload domain.ImageUp
 		return domain.NoteImage{}, fmt.Errorf("store image: %w", err)
 	}
 	if err := s.images.SaveImage(ctx, domain.NoteImageRecord{
-		ID: id, NoteID: noteID, OwnerID: user.ID, StorageKey: key,
+		ID: id, NoteID: noteID, OwnerID: note.OwnerID, StorageKey: key,
 		Name: name, ContentType: contentType, Size: int64(len(upload.Data)),
 	}); err != nil {
 		_ = s.storage.Delete(ctx, key)
@@ -122,6 +126,10 @@ func (s *Image) Delete(ctx context.Context, imageID string) error {
 	image, err := s.images.GetImage(ctx, user.ID, imageID)
 	if err != nil {
 		return err
+	}
+	// GetImage also returns images of shared notes; only the owner deletes files.
+	if image.OwnerID != user.ID {
+		return domain.NewNotFoundError("Image was not found.")
 	}
 	if err := s.storage.Delete(ctx, image.StorageKey); err != nil {
 		return err

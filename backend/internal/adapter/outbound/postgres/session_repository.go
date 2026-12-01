@@ -79,8 +79,18 @@ func saveSession(ctx context.Context, db interface {
 			updated_at = excluded.updated_at
 	`, session.ID, session.User.ID, session.User.Email, session.User.Name, roles, session.TokenEnvelope,
 		session.ExpiresAt, session.CreatedAt, session.UpdatedAt)
+	if err != nil || session.User.Email == "" {
+		return err
+	}
+	_, err = db.Exec(ctx, `
+		insert into user_directory (user_id, email, display_name) values ($1, $2, $3)
+		on conflict (user_id) do update set email = excluded.email, display_name = excluded.display_name
+	`, session.User.ID, session.User.Email, session.User.Name)
 	return err
 }
+
+// userDirectoryTable lists users who signed in, so notes can be shared by email.
+const userDirectoryTable = `create table if not exists user_directory (user_id text primary key, email text not null, display_name text not null default '')`
 
 // Writes hold ordered session row locks until they complete. Account deletion
 // waits for these requests before collecting files and removing user data.
@@ -178,6 +188,12 @@ func (r *SessionRepository) migrate(ctx context.Context) error {
 		)
 	`, `create index if not exists auth_sessions_user_id_idx on auth_sessions (user_id)`,
 		`create index if not exists auth_sessions_expires_at_idx on auth_sessions (expires_at)`,
+		userDirectoryTable,
+		`create index if not exists user_directory_email_idx on user_directory (lower(email))`,
+		`insert into user_directory (user_id, email, display_name)
+			select distinct on (user_id) user_id, email, display_name from auth_sessions
+			where email <> '' order by user_id, updated_at desc
+			on conflict (user_id) do nothing`,
 	}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement); err != nil {

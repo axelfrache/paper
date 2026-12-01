@@ -8,6 +8,7 @@ import type {
   Note,
   NoteDraft,
   NoteImage,
+  NoteShare,
 } from "../types/note";
 import type { AuthConfig, AuthUser } from "../types/auth";
 
@@ -147,6 +148,23 @@ export function updateNote(id: string, draft: NoteDraft) {
   return request<Note>(`/api/notes/${id}`, {
     method: "PATCH",
     body: JSON.stringify(draft),
+  });
+}
+
+export function listShares(noteId: string) {
+  return request<NoteShare[]>(`/api/notes/${noteId}/shares`);
+}
+
+export function shareNote(noteId: string, email: string, role: NoteShare["role"]) {
+  return request<NoteShare>(`/api/notes/${noteId}/shares`, {
+    method: "PUT",
+    body: JSON.stringify({ email, role }),
+  });
+}
+
+export function unshareNote(noteId: string, userId: string) {
+  return request<void>(`/api/notes/${noteId}/shares/${encodeURIComponent(userId)}`, {
+    method: "DELETE",
   });
 }
 

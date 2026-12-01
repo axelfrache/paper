@@ -25,6 +25,9 @@ type NoteService interface {
 	AssistNote(ctx context.Context, id string, action domain.AIAction) (domain.AISuggestion, error)
 	AskNotes(ctx context.Context, req domain.AskRequest) (domain.AskAnswer, error)
 	GenerateAI(ctx context.Context, req domain.AICompletionRequest) (domain.AICompletion, error)
+	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
+	ShareNote(ctx context.Context, noteID, email string, role domain.NoteRole) (domain.NoteShare, error)
+	UnshareNote(ctx context.Context, noteID, userID string) error
 }
 
 type NoteRepository interface {
@@ -34,11 +37,17 @@ type NoteRepository interface {
 	MoveNotes(context.Context, string, []domain.NoteMove) error
 	Create(ctx context.Context, ownerID string, draft domain.NoteDraft) (domain.Note, error)
 	Update(ctx context.Context, ownerID, id string, draft domain.NoteDraft) (domain.Note, error)
-	GetByID(ctx context.Context, ownerID, id string) (domain.Note, error)
-	List(ctx context.Context, ownerID string) ([]domain.Note, error)
+	// Update, GetByID and List also cover notes shared with the user; Note.Role tells which access applies.
+	GetByID(ctx context.Context, userID, id string) (domain.Note, error)
+	List(ctx context.Context, userID string) ([]domain.Note, error)
 	Delete(ctx context.Context, ownerID, id string) error
 	Restore(ctx context.Context, ownerID, id string) (domain.Note, error)
 	PurgeExpired(ctx context.Context, olderThan time.Duration) ([]domain.NoteImageRecord, error)
+	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
+	SaveShare(ctx context.Context, noteID string, share domain.NoteShare) error
+	DeleteShare(ctx context.Context, noteID, userID string) error
+	// FindUserByEmail resolves a Paper user who has signed in at least once.
+	FindUserByEmail(ctx context.Context, email string) (domain.NoteShare, error)
 }
 
 type NoteAssistant interface {
@@ -61,7 +70,8 @@ type ImageStorage interface {
 
 type NoteImageRepository interface {
 	SaveImage(ctx context.Context, image domain.NoteImageRecord) error
-	GetImage(ctx context.Context, ownerID, imageID string) (domain.NoteImageRecord, error)
+	// GetImage returns images of notes the user owns or that are shared with them.
+	GetImage(ctx context.Context, userID, imageID string) (domain.NoteImageRecord, error)
 	DeleteImage(ctx context.Context, ownerID, imageID string) error
 }
 

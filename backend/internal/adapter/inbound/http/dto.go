@@ -31,6 +31,7 @@ type noteDTO struct {
 	Content   string    `json:"content"`
 	Tags      []string  `json:"tags"`
 	Favorite  bool      `json:"favorite"`
+	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -43,6 +44,7 @@ func newNoteDTO(note domain.Note) noteDTO {
 		Content:   note.Content,
 		Tags:      note.Tags,
 		Favorite:  note.Favorite,
+		Role:      string(note.Role),
 		CreatedAt: note.CreatedAt,
 		UpdatedAt: note.UpdatedAt,
 	}
@@ -137,4 +139,20 @@ func newNoteImageDTO(image domain.NoteImage) noteImageDTO {
 		Size:        image.Size,
 		URL:         image.URL,
 	}
+}
+
+type shareRequestDTO struct {
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
+type noteShareDTO struct {
+	UserID string `json:"userId"`
+	Email  string `json:"email"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+}
+
+func newNoteShareDTO(share domain.NoteShare) noteShareDTO {
+	return noteShareDTO{UserID: share.UserID, Email: share.Email, Name: share.Name, Role: string(share.Role)}
 }

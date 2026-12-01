@@ -6035,3 +6035,66 @@ span.account-avatar-lg {
 .chord-label { font-size: 10px; fill: var(--muted-strong); }
 .graph-edge-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .graph-edge-canvas + .graph-canvas { position: relative; }
+
+.share-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.share-form input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.share-form input,
+.share-dialog select {
+  border: 1px solid var(--line-input);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.share-form .folder-primary {
+  border: 0;
+  border-radius: 7px;
+  padding: 8px 14px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  font-weight: 500;
+}
+.share-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.share-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.share-list li > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.share-list small,
+.share-list em {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.share-list button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.editor-readonly-content {
+  min-height: 200px;
+}

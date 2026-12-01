@@ -12,6 +12,7 @@ import { InsightsView } from "../components/InsightsView";
 import { Sidebar, type ViewKey } from "../components/Sidebar";
 import { FolderNav } from "../components/FolderNav";
 import { FolderDialog, folderColors, type FolderDialogState } from "../components/FolderDialog";
+import { ShareDialog } from "../components/ShareDialog";
 import { listFolders, saveFolder, deleteFolder, moveNotes } from "../lib/api";
 import type { Folder, NoteMove } from "../types/note";
 import { Folder as FolderIcon, ChevronDown } from "lucide-react";
@@ -44,7 +45,7 @@ import {
 } from "../lib/noteHistory";
 import { matchesFilter } from "../lib/notesFilter";
 import { useShortcuts } from "../lib/useShortcuts";
-import type { AIAction, Note, NoteDraft } from "../types/note";
+import { canEditNote, ownsNote, type AIAction, type Note, type NoteDraft } from "../types/note";
 import type { AuthUser } from "../types/auth";
 
 type Theme = "light" | "dark";
@@ -89,6 +90,7 @@ export function NotesPage({
   // undefined = all folders, null = unfiled.
   const [folderScope, setFolderScope] = useState<string | null | undefined>(undefined);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
   const [moveUndo, setMoveUndo] = useState<NoteMove[] | null>(null);
   const [deleteUndo, setDeleteUndo] = useState<DeletedNotesAction | null>(null);
   const [moving, setMoving] = useState(false);
@@ -349,7 +351,7 @@ export function NotesPage({
   const patchNote = useCallback(
     (id: string, fields: Partial<Note>) => {
       const current = notesRef.current.find((note) => note.id === id);
-      if (!current) return;
+      if (!current || !canEditNote(current)) return;
       const next = { ...current, ...fields, updatedAt: new Date().toISOString() };
       if (sameDraft(toDraft(current), toDraft(next))) return;
       pushUndo(current, next);
@@ -1069,7 +1071,7 @@ export function NotesPage({
           listHidden={listHidden}
           onToggleList={() => setListHidden(!listHidden)}
           folderControl={
-            activeNote ? (
+            activeNote && ownsNote(activeNote) ? (
               <button
                 className="editor-folder-button"
                 onClick={() => openMove([activeNote.id])}
@@ -1130,6 +1132,7 @@ export function NotesPage({
           onRemoveTag={removeTag}
           onToggleFavorite={toggleFavorite}
           onDelete={() => void handleDelete()}
+          onShare={() => setShareOpen(true)}
           onSearch={() => openPalette("search")}
           onToggleTheme={toggleTheme}
           onFocusNoteList={focusActiveNoteCard}
@@ -1172,6 +1175,20 @@ export function NotesPage({
         onClose={() => setPaletteOpen(false)}
       />
 
+      {shareOpen && activeNote ? (
+        <ShareDialog
+          note={activeNote}
+          currentUserId={user.id}
+          onClose={() => setShareOpen(false)}
+          onLeft={() => {
+            const left = activeNote.id;
+            setShareOpen(false);
+            notesRef.current = notesRef.current.filter((note) => note.id !== left);
+            setNotes(notesRef.current);
+            setActiveId(null);
+          }}
+        />
+      ) : null}
       {folderDialog ? (
         <FolderDialog
           state={folderDialog}

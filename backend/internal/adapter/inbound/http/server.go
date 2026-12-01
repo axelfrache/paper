@@ -49,6 +49,9 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("PATCH /api/notes/{id}", requireAuth(auth, stdhttp.HandlerFunc(handler.UpdateNote), true))
 	mux.Handle("DELETE /api/notes/{id}", requireAuth(auth, stdhttp.HandlerFunc(handler.DeleteNote), true))
 	mux.Handle("POST /api/notes/{id}/restore", requireAuth(auth, stdhttp.HandlerFunc(handler.RestoreNote), true))
+	mux.Handle("GET /api/notes/{id}/shares", requireAuth(auth, stdhttp.HandlerFunc(handler.ListShares)))
+	mux.Handle("PUT /api/notes/{id}/shares", requireAuth(auth, stdhttp.HandlerFunc(handler.ShareNote), true))
+	mux.Handle("DELETE /api/notes/{id}/shares/{userID}", requireAuth(auth, stdhttp.HandlerFunc(handler.UnshareNote), true))
 	mux.Handle("POST /api/notes/{id}/assist", ai(handler.AssistNote))
 	mux.Handle("POST /api/notes/{id}/images", requireAuth(auth, stdhttp.HandlerFunc(handler.UploadNoteImage), true))
 	mux.Handle("GET /api/images/{imageID}", requireAuth(auth, stdhttp.HandlerFunc(handler.GetNoteImage)))
@@ -100,7 +103,7 @@ func cors(allowed []string) func(stdhttp.Handler) stdhttp.Handler {
 			if origin != "" && (allowAll || set[origin]) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Add("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 				w.Header().Set("Access-Control-Max-Age", "86400")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")

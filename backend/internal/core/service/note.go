@@ -39,6 +39,13 @@ func (s *Note) UpdateNote(ctx context.Context, id string, draft domain.NoteDraft
 	if err := draft.Validate(); err != nil {
 		return domain.Note{}, err
 	}
+	note, err := s.repo.GetByID(ctx, user.ID, id)
+	if err != nil {
+		return domain.Note{}, err
+	}
+	if !note.Role.CanEdit() {
+		return domain.Note{}, domain.NewForbiddenError("You can only view this note.")
+	}
 	return s.repo.Update(ctx, user.ID, id, draft.Normalize())
 }
 
