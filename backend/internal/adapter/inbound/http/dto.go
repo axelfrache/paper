@@ -32,6 +32,7 @@ type noteDTO struct {
 	Tags      []string  `json:"tags"`
 	Favorite  bool      `json:"favorite"`
 	Role      string    `json:"role"`
+	Shared    bool      `json:"shared"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -45,6 +46,7 @@ func newNoteDTO(note domain.Note) noteDTO {
 		Tags:      note.Tags,
 		Favorite:  note.Favorite,
 		Role:      string(note.Role),
+		Shared:    note.Shared,
 		CreatedAt: note.CreatedAt,
 		UpdatedAt: note.UpdatedAt,
 	}

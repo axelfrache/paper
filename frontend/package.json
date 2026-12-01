@@ -30,7 +30,9 @@
     "lucide-react": "^1.31.0",
     "mermaid": "^12.3.0",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "y-protocols": "1.0.6",
+    "yjs": "13.6.27"
   },
   "devDependencies": {
     "@types/d3-array": "^3.2.2",

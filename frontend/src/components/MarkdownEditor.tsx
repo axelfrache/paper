@@ -98,7 +98,13 @@ type MarkdownEditorProps = {
   placeholder?: string;
   notes?: Note[];
   onOpenNote?: (noteId: string) => void;
+  /** Other people's carets, in source coordinates. */
+  remoteCursors?: RemoteCursor[];
+  /** Reports the local caret, in source coordinates, as it moves. */
+  onCaretChange?: (caret: Caret) => void;
 };
+
+export type RemoteCursor = { id: number; name: string; color: string; caret: Caret | null };
 
 type SlashItem = {
   id: string;
@@ -219,8 +225,17 @@ async function writeResourceToClipboard(line: string) {
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
   const projected = projectMermaid(props.value);
+  const projectedLines = projected.value.split("\n");
+  const sourceLines = props.value.split("\n");
   return <ProjectedMarkdownEditor {...props} value={projected.value}
     onChange={(value) => props.onChange(expandMermaid(value))}
+    remoteCursors={props.remoteCursors?.map((cursor) => ({ ...cursor, caret: cursor.caret && projected.caret(cursor.caret) }))}
+    onCaretChange={props.onCaretChange && ((caret) => {
+      const line = projected.sourceLines[caret.line] ?? sourceLines.length - 1;
+      // A collapsed mermaid block maps to its first source line.
+      const col = projectedLines[caret.line] === sourceLines[line] ? caret.col : 0;
+      props.onCaretChange?.({ line, col });
+    })}
     onCaretLineChange={(line) => props.onCaretLineChange?.(projected.sourceLines[line] ?? props.value.split("\n").length)}
     onOpenDiagram={(line, diagram) => props.onOpenDiagram?.(projected.sourceLines[line] ?? line, diagram)} />;
 }
@@ -243,6 +258,8 @@ function ProjectedMarkdownEditor({
   placeholder = "Start writing...",
   notes = [],
   onOpenNote,
+  remoteCursors,
+  onCaretChange,
 }: MarkdownEditorProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
@@ -309,6 +326,8 @@ function ProjectedMarkdownEditor({
     if (next !== valueRef.current) {
       for (const caret of pendingUploadsRef.current) Object.assign(caret, remapCaret(valueRef.current, next, caret));
       if (pendingImageCaretRef.current) pendingImageCaretRef.current = remapCaret(valueRef.current, next, pendingImageCaretRef.current);
+      // Local edits update valueRef before the prop arrives, so this only moves the caret for someone else's edit.
+      if (caretRef.current) caretRef.current = remapCaret(valueRef.current, next, caretRef.current);
     }
     valueRef.current = next;
   };
@@ -331,6 +350,54 @@ function ProjectedMarkdownEditor({
       onCaretLineChange?.(caret.line);
     }
   }, [selectedResourceLine, value, noteTitleSignature]);
+
+  const caretChangeRef = useRef(onCaretChange);
+  caretChangeRef.current = onCaretChange;
+  useLayoutEffect(() => {
+    const report = () => {
+      const editor = editorRef.current;
+      const selection = window.getSelection();
+      if (!editor || !caretChangeRef.current || !selection?.focusNode || !editor.contains(selection.focusNode)) return;
+      const caret = pointToCaret(editor, selection.focusNode, selection.focusOffset, false);
+      if (caret) caretChangeRef.current(caret);
+    };
+    document.addEventListener("selectionchange", report);
+    return () => document.removeEventListener("selectionchange", report);
+  }, []);
+
+  const [cursorBoxes, setCursorBoxes] = useState<Array<RemoteCursor & { top: number; left: number; height: number }>>([]);
+  const cursorSignature = JSON.stringify(remoteCursors ?? []);
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    const wrap = wrapRef.current;
+    if (!editor || !wrap || !remoteCursors?.length) {
+      setCursorBoxes((current) => (current.length ? [] : current));
+      return;
+    }
+    const place = () => {
+      const origin = wrap.getBoundingClientRect();
+      setCursorBoxes(remoteCursors.flatMap((cursor) => {
+        const point = cursor.caret && domPointForCaret(editor, cursor.caret);
+        if (!point) return [];
+        const range = document.createRange();
+        range.setStart(point.node, point.offset);
+        range.collapse(true);
+        let rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+        if (!rect.height) {
+          // Empty lines have no text box: fall back to the line element.
+          const element = point.node instanceof Element ? point.node : point.node.parentElement;
+          const box = element?.getBoundingClientRect();
+          if (!box) return [];
+          rect = new DOMRect(box.left, box.top, 0, box.height || 20);
+        }
+        return [{ ...cursor, top: rect.top - origin.top, left: rect.left - origin.left, height: rect.height }];
+      }));
+    };
+    place();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(editor);
+    return () => observer?.disconnect();
+  }, [value, cursorSignature, selectedResourceLine, noteTitleSignature]);
 
   useLayoutEffect(() => {
     if (!focusRequest || handledFocusRequestRef.current === focusRequest.key) {
@@ -1529,6 +1596,16 @@ function ProjectedMarkdownEditor({
         }}
       />
       {!value ? <div className="markdown-editor-placeholder">{placeholder}</div> : null}
+      {cursorBoxes.map((cursor) => (
+        <div
+          key={cursor.id}
+          className="remote-cursor"
+          aria-hidden="true"
+          style={{ top: cursor.top, left: cursor.left, height: cursor.height, "--cursor-color": cursor.color } as React.CSSProperties}
+        >
+          <span>{cursor.name}</span>
+        </div>
+      ))}
       {uploadCount > 0 ? <div className="editor-message" role="status">Uploading image…</div> : null}
       {editorMessage ? <div className="editor-message" role="status">{editorMessage}</div> : null}
       {slash && filteredItems.length ? (

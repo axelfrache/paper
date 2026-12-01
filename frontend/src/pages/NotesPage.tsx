@@ -3,6 +3,8 @@ import { useBackLayer } from "../lib/useBackLayer";
 import { AutosaveQueue, type SaveState } from "../lib/autosave";
 import { prepareNavigation, registerDraftGuard } from "../lib/pwa";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { LiveNote, type LivePeer } from "../lib/live";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { AlignLeft, ListTodo, MessageCircleQuestion, Plus, Star } from "lucide-react";
 import { CommandPalette, type PaletteAction, type PaletteMode } from "../components/CommandPalette";
@@ -348,6 +350,9 @@ export function NotesPage({
     deletedHistoryRef.current.redo = [];
   }, []);
 
+  const liveRef = useRef<{ id: string; session: LiveNote } | null>(null);
+  const [peers, setPeers] = useState<LivePeer[]>([]);
+
   const patchNote = useCallback(
     (id: string, fields: Partial<Note>) => {
       const current = notesRef.current.find((note) => note.id === id);
@@ -358,6 +363,7 @@ export function NotesPage({
       notesRef.current = notesRef.current.map((note) => note.id === id ? next : note);
       setNotes(notesRef.current);
       persist(next);
+      if (liveRef.current?.id === id) liveRef.current.session.setText({ title: next.title, content: next.content });
     },
     [persist, pushUndo],
   );
@@ -367,6 +373,37 @@ export function NotesPage({
     },
     [activeNote, patchNote],
   );
+
+  // Only notes other people can open go live, so solo notes cost no socket or database writes.
+  const liveNoteId = activeNote && (activeNote.shared || !ownsNote(activeNote)) ? activeNote.id : null;
+  useEffect(() => {
+    if (!liveNoteId) return;
+    const note = notesRef.current.find((item) => item.id === liveNoteId);
+    if (!note) return;
+    const session = new LiveNote({
+      noteId: liveNoteId,
+      user: { id: user.id, name: user.name || user.email },
+      text: { title: note.title, content: note.content },
+      onText: (text) => {
+        const current = notesRef.current.find((item) => item.id === liveNoteId);
+        if (!current) return;
+        const next = { ...current, ...text, updatedAt: new Date().toISOString() };
+        notesRef.current = notesRef.current.map((item) => (item.id === liveNoteId ? next : item));
+        // Render now: the editor must see remote text before the next keystroke is diffed against it.
+        flushSync(() => setNotes(notesRef.current));
+        // Editors also save merged remote text: saves can land out of order, and this way
+        // every editor's last save holds the converged note, so the stored content never loses an edit.
+        if (canEditNote(next)) persist(next);
+      },
+      onPeers: setPeers,
+    });
+    liveRef.current = { id: liveNoteId, session };
+    return () => {
+      session.destroy();
+      liveRef.current = null;
+      setPeers([]);
+    };
+  }, [liveNoteId, user.id, user.name, user.email, persist]);
 
   const restoreActiveDraft = useCallback(
     (draft: NoteDraft) => {
@@ -445,6 +482,11 @@ export function NotesPage({
     if (!activeNote) {
       return;
     }
+    // A live note undoes only this user's own edits, never a collaborator's.
+    if (liveRef.current?.id === activeNote.id) {
+      if (!liveRef.current.session.undo()) flash("Nothing to undo");
+      return;
+    }
     const history = historyRef.current.get(activeNote.id);
     if (history) history.group = undefined;
     const previous = history?.undo.pop();
@@ -459,6 +501,10 @@ export function NotesPage({
 
   const redoNoteContent = useCallback(() => {
     if (!activeNote) {
+      return;
+    }
+    if (liveRef.current?.id === activeNote.id) {
+      if (!liveRef.current.session.redo()) flash("Nothing to redo");
       return;
     }
     const history = historyRef.current.get(activeNote.id);
@@ -1133,6 +1179,8 @@ export function NotesPage({
           onToggleFavorite={toggleFavorite}
           onDelete={() => void handleDelete()}
           onShare={() => setShareOpen(true)}
+          peers={peers}
+          onCaretChange={(caret) => liveRef.current?.session.setCaret(caret)}
           onSearch={() => openPalette("search")}
           onToggleTheme={toggleTheme}
           onFocusNoteList={focusActiveNoteCard}
@@ -1180,6 +1228,11 @@ export function NotesPage({
           note={activeNote}
           currentUserId={user.id}
           onClose={() => setShareOpen(false)}
+          onSharedChange={(shared) => {
+            const id = activeNote.id;
+            notesRef.current = notesRef.current.map((note) => (note.id === id ? { ...note, shared } : note));
+            setNotes(notesRef.current);
+          }}
           onLeft={() => {
             const left = activeNote.id;
             setShareOpen(false);

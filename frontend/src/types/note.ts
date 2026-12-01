@@ -7,6 +7,8 @@ export type Note = {
   favorite: boolean;
   /** The current user's access; missing on notes created before sharing existed. */
   role?: NoteRole;
+  /** True when anyone besides the owner can open the note. */
+  shared?: boolean;
   createdAt: string;
   updatedAt: string;
 };

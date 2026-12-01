@@ -94,7 +94,8 @@ func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft d
 
 // noteColumns hides the owner's folder and favorite from people the note is shared with.
 const noteColumns = `n.id, n.title, n.content, n.tags, (n.favorite and n.owner_id = $1), n.created_at, n.updated_at,
-	case when n.owner_id = $1 then n.folder_id end, n.owner_id, coalesce(s.role, 'owner')`
+	case when n.owner_id = $1 then n.folder_id end, n.owner_id, coalesce(s.role, 'owner'),
+	exists (select 1 from note_shares x where x.note_id = n.id)`
 
 const noteAccess = `from notes n left join note_shares s on s.note_id = n.id and s.user_id = $1
 	where n.deleted_at is null and (n.owner_id = $1 or s.user_id is not null)`
@@ -203,7 +204,8 @@ func (r *NoteRepository) Restore(ctx context.Context, ownerID, id string) (domai
 		update notes
 		set deleted_at = null
 		where id = $1 and owner_id = $2 and deleted_at is not null and deleted_at > now() - interval '30 days'
-		returning id, title, content, tags, favorite, created_at, updated_at, folder_id, owner_id, 'owner'
+		returning id, title, content, tags, favorite, created_at, updated_at, folder_id, owner_id, 'owner',
+			exists (select 1 from note_shares x where x.note_id = notes.id)
 	`, id, ownerID)
 	return scanNote(row, id)
 }
@@ -360,7 +362,7 @@ type noteScanner interface {
 func scanNote(scanner noteScanner, requestedID string) (domain.Note, error) {
 	var note domain.Note
 	var rawTags []byte
-	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID, &note.OwnerID, &note.Role); err != nil {
+	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID, &note.OwnerID, &note.Role, &note.Shared); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", requestedID)
 		}
