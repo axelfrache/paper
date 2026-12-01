@@ -1,4 +1,6 @@
-import { codeLines } from "./fences";
+import { codeLines, fencedBlocks } from "./fences";
+import { highlightLines } from "./highlight";
+import type { CodeToken } from "./highlight";
 import { parseMermaidMarker } from "./mermaid";
 import { diagramToSvgMarkup, parseDiagramMarker } from "../diagram";
 import { parseInline } from "./inline";
@@ -6,23 +8,77 @@ import type { MarkdownInline } from "./inline";
 import { defaultTextAlign, readAlign } from "./align";
 import { isDivider } from "./render";
 import { isResourceLine, standaloneImage } from "./resource";
+import { tableLines, tableParts } from "./tables";
+import type { TableLine } from "./tables";
 
 const syntaxColor = "var(--muted)";
 const diagramPreviewCache = new Map<string, string>();
 const emptyNoteIndex = new Map<string, string>();
 
+export function editorContexts(lines: string[]) {
+  const code = codeLines(lines);
+  const highlighted = new Map<number, CodeToken[]>();
+  for (const block of fencedBlocks(lines, code)) {
+    const body = lines.slice(block.start + 1, block.closed ? block.end : block.end + 1);
+    highlightLines(body, block.language).forEach((tokens, offset) => highlighted.set(block.start + 1 + offset, tokens));
+  }
+  return { code, tables: tableLines(lines, code), highlighted };
+}
+
 export function renderEditableMarkdown(value: string, activeLine: number, selectedResourceLine = -1, noteIndex: Map<string, string> = emptyNoteIndex) {
   const lines = value.split("\n");
-  const contexts = codeLines(lines);
-  const html = lines
-    .map((line, index) => contexts[index]
-      ? `<div data-line="${index}" class="markdown-editor-code${contexts[index] === "fence" ? " markdown-editor-code-fence" : ""}" style="min-height:1.75em;">${escapeHtml(line) || "<br />"}</div>`
-      : renderEditableLine(line, index === activeLine, index, index === selectedResourceLine, noteIndex))
-    .join("");
+  const context = editorContexts(lines);
+  const html = lines.map((_, index) => renderEditorLine(lines, index, context, activeLine, selectedResourceLine, noteIndex)).join("");
   // Only a resource needs an extra line: the caret cannot sit inside an image or a
   // diagram, whereas a divider line holds it fine. The extra line is not part of the source.
   const lastLine = lines[lines.length - 1] ?? "";
-  return !contexts[lines.length - 1] && isResourceLine(lastLine) ? `${html}${renderEditableLine("", false, lines.length, false, noteIndex)}` : html;
+  return !context.code[lines.length - 1] && isResourceLine(lastLine) ? `${html}${renderEditableLine("", false, lines.length, false, noteIndex)}` : html;
+}
+
+/** Renders one line with its document context (fences, tables), as the full render would. */
+export function renderEditorLine(
+  lines: string[],
+  index: number,
+  context: ReturnType<typeof editorContexts>,
+  activeLine: number,
+  selectedResourceLine = -1,
+  noteIndex: Map<string, string> = emptyNoteIndex,
+) {
+  const line = lines[index] ?? "";
+  const active = index === activeLine;
+  const code = context.code[index];
+  if (code === "fence") {
+    // Fence markers stay in the source but only show while the caret is on them.
+    const content = line ? syntaxMark(line, active) : "";
+    return `<div data-line="${index}" class="markdown-editor-code markdown-editor-code-fence" style="min-height:1.75em;">${content}${active && line ? "" : "<br />"}</div>`;
+  }
+  if (code) {
+    const tokens = context.highlighted.get(index) ?? [{ text: line }];
+    const html = tokens.map((token) => (token.kind ? `<span class="code-${token.kind}">${escapeHtml(token.text)}</span>` : escapeHtml(token.text))).join("");
+    return `<div data-line="${index}" class="markdown-editor-code" style="min-height:1.75em;">${html || "<br />"}</div>`;
+  }
+  const table = context.tables[index];
+  if (table) return renderTableLine(line, index, table, active, noteIndex);
+  return renderEditableLine(line, active, index, index === selectedResourceLine, noteIndex);
+}
+
+function renderTableLine(line: string, index: number, table: TableLine, active: boolean, noteIndex: Map<string, string>) {
+  if (table.kind === "separator") {
+    return `<div data-line="${index}" class="markdown-editor-table-separator${active ? " is-active" : ""}">${syntaxMark(line, active)}${active ? "" : "<br />"}</div>`;
+  }
+  const { parts, first, last } = tableParts(line);
+  const leading = first ? `${parts[0]}|` : "";
+  const trailing = last < parts.length - 1 ? `|${parts[last + 1]}` : "";
+  const mark = (text: string) => (text ? syntaxMark(text, active) : "");
+  const cells = parts.slice(first, last + 1).map((cell, offset) => {
+    const column = first + offset;
+    const content = cell.trim();
+    const lead = content ? cell.slice(0, cell.indexOf(content)) : cell;
+    const tail = cell.slice(lead.length + content.length);
+    const align = table.align[offset] ? ` style="text-align:${table.align[offset]};"` : "";
+    return `<span class="markdown-editor-table-cell"${align}>${mark((column === first ? leading : "|") + lead)}${parseInline(content).map((node) => inlineNode(node, active, noteIndex)).join("")}${mark(tail + (column === last ? trailing : ""))}</span>`;
+  });
+  return `<div data-line="${index}" class="markdown-editor-table-row${table.kind === "header" ? " is-header" : ""}" style="grid-template-columns:repeat(${table.columns},minmax(0,1fr));">${cells.join("")}</div>`;
 }
 
 export function hiddenPrefixLength(rawLine: string) {

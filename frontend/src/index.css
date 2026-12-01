@@ -29,6 +29,11 @@
   --surface-sunken: #f4f5f6;
   --selection: #f1f3f5;
   --code: #f6f7f8;
+  --code-comment: #6e7781;
+  --code-string: #0a7f45;
+  --code-number: #b35900;
+  --code-keyword: #8a3fd1;
+  --code-function: #1f6feb;
   --hover: rgba(22, 24, 27, 0.045);
   --hover-soft: rgba(22, 24, 27, 0.035);
   --active: #ffffff;
@@ -80,6 +85,11 @@
   --surface-sunken: #2c2f33;
   --selection: #2f3237;
   --code: #2c2f33;
+  --code-comment: #8b949e;
+  --code-string: #7ee2a8;
+  --code-number: #f0a35e;
+  --code-keyword: #d2a8ff;
+  --code-function: #79c0ff;
   --hover: rgba(255, 255, 255, 0.06);
   --hover-soft: rgba(255, 255, 255, 0.04);
   --active: #2a2c30;
@@ -3107,6 +3117,28 @@ span.account-avatar-lg {
   padding: 0;
 }
 
+.markdown-table {
+  overflow-x: auto;
+  margin: 0 0 12px;
+}
+
+.markdown-table table {
+  border-collapse: collapse;
+}
+
+.markdown-table th,
+.markdown-table td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown-table th {
+  background: var(--code);
+  font-weight: 640;
+}
+
 .markdown-view blockquote {
   margin: 0 0 12px;
   border-left: 2px solid var(--line-quote);
@@ -4293,6 +4325,32 @@ span.account-avatar-lg {
   background: var(--code);
   padding: 0 10px;
   white-space: pre-wrap;
+}
+.code-comment { color: var(--code-comment); font-style: italic; }
+.code-string { color: var(--code-string); }
+.code-number,
+.code-literal { color: var(--code-number); }
+.code-keyword { color: var(--code-keyword); }
+.code-function { color: var(--code-function); }
+.markdown-editor-table-row {
+  display: grid;
+  border-bottom: 1px solid var(--line);
+}
+.markdown-editor-table-row.is-header {
+  font-weight: 640;
+}
+.markdown-editor-table-cell {
+  min-width: 0;
+  padding: 4px 10px 4px 0;
+}
+.markdown-editor-table-separator {
+  min-height: 1.75em;
+}
+/* Collapsed until the caret reaches it; the header row's border stands in for it. */
+.markdown-editor-table-separator:not(.is-active) {
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
 }
 .mermaid-preview {
   display: block;

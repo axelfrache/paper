@@ -1,4 +1,6 @@
-import { fencedBlocks } from "./fences";
+import { codeLines, fencedBlocks } from "./fences";
+import { tableCells, tableLines } from "./tables";
+import type { CellAlign } from "./tables";
 import { mermaidTitle } from "./mermaid";
 import { defaultTextAlign, readAlign } from "./align";
 import { isDivider } from "./resource";
@@ -19,11 +21,14 @@ export type MarkdownBlock =
   | { type: "diagram"; diagram: Diagram }
   | { type: "mermaid"; text: string; title?: string }
   | { type: "code"; text: string; language?: string }
+  | { type: "table"; align: CellAlign[]; header: string[]; rows: string[][] }
   | { type: "divider" };
 
 export function parseBlocks(raw: string): MarkdownBlock[] {
   const lines = normalizeMarkdown(raw).split("\n");
-  const fences = new Map(fencedBlocks(lines).map((block) => [block.start, block]));
+  const contexts = codeLines(lines);
+  const fences = new Map(fencedBlocks(lines, contexts).map((block) => [block.start, block]));
+  const tables = tableLines(lines, contexts);
   const blocks: MarkdownBlock[] = [];
   let paragraph: string[] = [];
   let paragraphAlign: TextAlign | null = null;
@@ -60,6 +65,24 @@ export function parseBlocks(raw: string): MarkdownBlock[] {
 
     if (!trimmed) {
       flushParagraph();
+      continue;
+    }
+
+    const table = tables[index];
+    if (table?.kind === "header") {
+      flushParagraph();
+      // GFM pads short rows and drops cells beyond the header's column count.
+      const fit = (line: string) => {
+        const cells = tableCells(line);
+        return Array.from({ length: table.columns }, (_, column) => cells[column] ?? "");
+      };
+      const rows: string[][] = [];
+      index += 1;
+      while (tables[index + 1]?.kind === "row") {
+        index += 1;
+        rows.push(fit(lines[index]));
+      }
+      blocks.push({ type: "table", align: table.align, header: fit(line), rows });
       continue;
     }
 

@@ -34,6 +34,9 @@ export function extractWikilinkTitles(content: string): string[] {
     } else if (block.type === "tasks") {
       for (const item of block.items)
         collectWikilinkTitles(parseInline(item.text), titles);
+    } else if (block.type === "table") {
+      for (const cell of [block.header, ...block.rows].flat())
+        collectWikilinkTitles(parseInline(cell), titles);
     }
   }
   return titles;

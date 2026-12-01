@@ -62,6 +62,7 @@ function noteTerms(note: Note) {
     else if (block.type === "ul" || block.type === "ol") lines = block.items;
     else if (block.type === "tasks")
       lines = block.items.map((item) => item.text);
+    else if (block.type === "table") lines = [block.header, ...block.rows].flat();
     for (const line of lines) {
       for (const word of words(inlineText(parseInline(line)))) {
         if (terms.size >= 128) break;

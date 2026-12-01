@@ -295,3 +295,60 @@ describe("reading fidelity", () => {
     expect(parseBlocks("````\n```\n~~~\n````")).toEqual([{ type: "code", text: "```\n~~~" }]);
   });
 });
+
+describe("pasted course notes", () => {
+  const note = [
+    "## 6. Échelles (*scales*)",
+    "",
+    "Une échelle est une fonction : **domaine** (données) → **plage** (pixels, couleurs).",
+    "",
+    "```js",
+    "let x = d3.scaleLinear().domain([0, 100]).range([0, 450]);",
+    "x(50);   // 225",
+    "```",
+    "",
+    "| Échelle | Usage |",
+    "|---|---|",
+    "| `d3.scaleLinear()` | nombre → nombre, proportionnel |",
+    "| `d3.scaleLog()` | grandes plages ; le domaine ne doit **pas** contenir 0 |",
+    "",
+    "---",
+    "- item",
+  ].join("\r\n");
+
+  it("consumes fences and renders compact GFM tables", () => {
+    expect(parseBlocks(note)).toEqual([
+      { type: "heading", level: 2, text: "6. Échelles (*scales*)" },
+      { type: "paragraph", text: "Une échelle est une fonction : **domaine** (données) → **plage** (pixels, couleurs)." },
+      { type: "code", language: "js", text: "let x = d3.scaleLinear().domain([0, 100]).range([0, 450]);\nx(50);   // 225" },
+      {
+        type: "table",
+        align: [null, null],
+        header: ["Échelle", "Usage"],
+        rows: [
+          ["`d3.scaleLinear()`", "nombre → nombre, proportionnel"],
+          ["`d3.scaleLog()`", "grandes plages ; le domaine ne doit **pas** contenir 0"],
+        ],
+      },
+      { type: "divider" },
+      { type: "ul", items: ["item"] },
+    ]);
+  });
+
+  it("supports spaced, aligned and unframed table delimiters", () => {
+    expect(parseBlocks("a | b | c\n:--- | :-: | ---:\n1 | 2\nx \\| y | z | w | extra")).toEqual([
+      {
+        type: "table",
+        align: ["left", "center", "right"],
+        header: ["a", "b", "c"],
+        rows: [["1", "2", ""], ["x \\| y", "z", "w"]],
+      },
+    ]);
+    expect(parseBlocks("| a |\n| --- |\n| b |")).toEqual([{ type: "table", align: [null], header: ["a"], rows: [["b"]] }]);
+  });
+
+  it("keeps pipes without a delimiter row as paragraphs", () => {
+    expect(parseBlocks("| a | b |\n| c | d |")).toEqual([{ type: "paragraph", text: "| a | b |\n| c | d |" }]);
+    expect(parseBlocks("| a | b |\n|---|")).toEqual([{ type: "paragraph", text: "| a | b |\n|---|" }]);
+  });
+});

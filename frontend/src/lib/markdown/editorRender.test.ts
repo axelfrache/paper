@@ -299,3 +299,45 @@ it.each([0, -1])("hides closed wikilink markers on active and inactive lines (%s
   expect(markers.every((marker) => marker.style.display === "none")).toBe(true);
   expect(host.querySelector("a")?.textContent).toBe("Existing Note");
 });
+
+describe("pasted fences and tables", () => {
+  it("hides fence markers unless the caret is on them", () => {
+    const source = "Intro\n```js\nlet x = 1;\n```";
+    const host = render(renderEditableMarkdown(source, -1));
+    const fences = [...host.querySelectorAll<HTMLElement>(".markdown-editor-code-fence")];
+    expect(fences).toHaveLength(2);
+    expect(fences.every((fence) => fence.querySelector<HTMLElement>("[data-syntax-mark]")?.style.display === "none")).toBe(true);
+    expect(host.querySelector('[data-line="2"]')?.textContent).toBe("let x = 1;");
+    expect(readSource(host)).toBe(source);
+    const active = render(renderEditableMarkdown(source, 1));
+    expect(active.querySelector<HTMLElement>('[data-line="1"] span')?.style.display).not.toBe("none");
+    expect(readSource(active)).toBe(source);
+  });
+
+  it("renders compact GFM tables as cell rows and preserves their source", () => {
+    const source = "| Échelle | Usage |\n|---|---|\n| `d3.scaleLog()` | ne doit **pas** contenir 0 |\nAfter";
+    const host = render(renderEditableMarkdown(source, -1));
+    const header = host.querySelector('[data-line="0"]')!;
+    expect(header.classList.contains("is-header")).toBe(true);
+    expect([...header.querySelectorAll(".markdown-editor-table-cell")].map((cell) => cell.querySelector("[data-syntax-mark]")?.nextSibling?.textContent)).toEqual(["Échelle", "Usage"]);
+    expect(host.querySelector('[data-line="1"]')?.classList.contains("markdown-editor-table-separator")).toBe(true);
+    const row = host.querySelector('[data-line="2"]')!;
+    expect(row.querySelectorAll(".markdown-editor-table-cell")).toHaveLength(2);
+    expect(row.querySelector("code")?.textContent).toBe("d3.scaleLog()");
+    expect(row.querySelector("strong")?.textContent).toBe("pas");
+    expect(host.querySelector('[data-line="3"]')?.classList.contains("markdown-editor-table-row")).toBe(false);
+    expect(readSource(host)).toBe(source);
+    expect(readSource(render(renderEditableMarkdown(source, 2)))).toBe(source);
+  });
+});
+
+it("colors code lines in the editor without changing their source", () => {
+  const source = "```js\nconst a = f(1); // c\n```\n```\nconst plain = 1;\n```";
+  const host = render(renderEditableMarkdown(source, -1));
+  const line = host.querySelector('[data-line="1"]')!;
+  expect([...line.querySelectorAll("span")].map((span) => `${span.className}:${span.textContent}`)).toEqual([
+    "code-keyword:const", "code-function:f", "code-number:1", "code-comment:// c",
+  ]);
+  expect(host.querySelector('[data-line="4"] span')).toBeNull();
+  expect(readSource(host)).toBe(source);
+});
