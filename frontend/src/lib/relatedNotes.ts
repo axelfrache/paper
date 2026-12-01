@@ -202,3 +202,77 @@ export function buildRelatedNotes(
     return true;
   });
 }
+
+export type SimilarityEdge = NoteGraphEdge & { score: number };
+
+/**
+ * Each note's nearest neighbours by TF-IDF cosine over tags and wording.
+ * Feeds the similarity map; denser and unfiltered compared to suggestions.
+ */
+export function similarityEdges(notes: Note[], perNote = 4): SimilarityEdge[] {
+  const features = new Map<string, Map<string, number>>();
+  const frequency = new Map<string, number>();
+  for (const note of notes) {
+    const vector = new Map<string, number>();
+    for (const tag of note.tags) {
+      const key = tag.trim().toLowerCase();
+      if (key) vector.set(`tag:${key}`, 2);
+    }
+    for (const [term, weight] of noteTerms(note))
+      vector.set(`term:${term}`, weight);
+    features.set(note.id, vector);
+    for (const key of vector.keys())
+      frequency.set(key, (frequency.get(key) ?? 0) + 1);
+  }
+  // Features shared by most notes say nothing; cap postings to stay near-linear.
+  const maxFrequency = Math.min(200, Math.max(2, notes.length * 0.5));
+  const postings = new Map<string, Array<{ id: string; weight: number }>>();
+  const norms = new Map<string, number>();
+  for (const [id, vector] of features) {
+    for (const [key, weight] of vector) {
+      const count = frequency.get(key)!;
+      if (count < 2 || count > maxFrequency) continue;
+      const value = weight * Math.log(1 + notes.length / count);
+      const entries = postings.get(key) ?? [];
+      entries.push({ id, weight: value });
+      postings.set(key, entries);
+      norms.set(id, (norms.get(id) ?? 0) + value * value);
+    }
+  }
+  const dots = new Map<
+    string,
+    { source: string; target: string; dot: number }
+  >();
+  for (const entries of postings.values())
+    for (let a = 0; a < entries.length; a++)
+      for (let b = a + 1; b < entries.length; b++) {
+        const [source, target] = [entries[a].id, entries[b].id].sort();
+        const key = pairKey(source, target);
+        const pair = dots.get(key) ?? { source, target, dot: 0 };
+        pair.dot += entries[a].weight * entries[b].weight;
+        dots.set(key, pair);
+      }
+  const best = new Map<string, SimilarityEdge[]>();
+  for (const { source, target, dot } of dots.values()) {
+    const score = dot / Math.sqrt(norms.get(source)! * norms.get(target)!);
+    if (score < 0.08) continue;
+    const edge = { source, target, score: Number(score.toFixed(6)) };
+    for (const id of [source, target]) {
+      const list = best.get(id) ?? [];
+      list.push(edge);
+      best.set(id, list);
+    }
+  }
+  const kept = new Map<string, SimilarityEdge>();
+  for (const list of best.values()) {
+    list.sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.source.localeCompare(b.source) ||
+        a.target.localeCompare(b.target),
+    );
+    for (const edge of list.slice(0, perNote))
+      kept.set(pairKey(edge.source, edge.target), edge);
+  }
+  return [...kept.values()];
+}

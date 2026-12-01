@@ -11,9 +11,20 @@ import {
   forceX,
   forceY,
 } from "d3-force";
-import type { Simulation, SimulationNodeDatum } from "d3-force";
+import type { ForceLink, Simulation, SimulationNodeDatum } from "d3-force";
+import { extent } from "d3-array";
+import { polygonHull } from "d3-polygon";
+import { scaleSqrt, scaleTime } from "d3-scale";
+import type { ScaleTime } from "d3-scale";
+import { select } from "d3-selection";
+import { curveCatmullRomClosed, line } from "d3-shape";
+import { zoom, zoomIdentity } from "d3-zoom";
+import type { D3ZoomEvent, ZoomBehavior } from "d3-zoom";
 import {
+  CalendarRange,
+  Sparkles,
   Crosshair,
+  Group,
   Maximize,
   Minimize,
   Minus,
@@ -22,6 +33,7 @@ import {
   Scan,
 } from "lucide-react";
 import { GraphExplorerControls } from "./GraphExplorerControls";
+import { TimelineBrush } from "./TimelineBrush";
 import {
   defaultGraphFilters,
   graphNeighbors,
@@ -31,7 +43,12 @@ import {
 import { folderColors } from "./FolderDialog";
 import { buildNoteGraph, colorForTag } from "../lib/noteGraph";
 import type { NoteGraphNode } from "../lib/noteGraph";
-import { buildRelatedNotes, relatedReason } from "../lib/relatedNotes";
+import {
+  buildRelatedNotes,
+  relatedReason,
+  similarityEdges,
+} from "../lib/relatedNotes";
+import type { SimilarityEdge } from "../lib/relatedNotes";
 import type { Folder, Note } from "../types/note";
 
 type SimNode = NoteGraphNode &
@@ -54,12 +71,16 @@ type GraphViewProps = {
   onResizeBy: (delta: number) => void;
 };
 
+// Above this many links, SVG lines get slow: draw them on a canvas instead.
+export const canvasEdgeThreshold = 1500;
 const minZoom = 0.02;
 const maxZoom = 3;
 
 function edgeId(source: string, target: string) {
   return [source, target].sort().join("\u0000");
 }
+
+const hullLine = line().curve(curveCatmullRomClosed.alpha(0.5));
 
 export function GraphView({
   sidebarHidden,
@@ -78,6 +99,11 @@ export function GraphView({
   const [locateRequest, setLocateRequest] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [showRelated, setShowRelated] = useState(true);
+  const [layout, setLayout] = useState<"links" | "timeline" | "similarity">(
+    "links",
+  );
+  const [showGroups, setShowGroups] = useState(true);
+  const [range, setRange] = useState<[number, number] | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const expandButtonRef = useRef<HTMLButtonElement | null>(null);
   const sizeRef = useRef({ width: 0, height: 0 });
@@ -91,11 +117,44 @@ export function GraphView({
   viewRef.current = view;
 
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const zoomRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  if (!zoomRef.current)
+    zoomRef.current = zoom<SVGSVGElement, unknown>()
+      .scaleExtent([minZoom, maxZoom])
+      .extent(function () {
+        const rect = this.getBoundingClientRect();
+        return [
+          [0, 0],
+          [rect.width, rect.height],
+        ];
+      })
+      // Nodes keep their own pointer drag; a second finger always pinches.
+      .filter((event: Event) => {
+        if (event.type === "wheel") return true;
+        if ((event as MouseEvent).button) return false;
+        if (
+          event.type === "touchstart" &&
+          (event as TouchEvent).touches.length > 1
+        )
+          return true;
+        return !(
+          event.target instanceof Element && event.target.closest(".graph-node")
+        );
+      })
+      .on("zoom", (event: D3ZoomEvent<SVGSVGElement, unknown>) => {
+        if (event.sourceEvent) cancelInitialFit();
+        const { x, y, k } = event.transform;
+        viewRef.current = { x, y, k };
+        setView(viewRef.current);
+      });
   const simulationRef = useRef<Simulation<SimNode, SimLink> | null>(null);
   const nodesRef = useRef<SimNode[]>([]);
   const edgesRef = useRef<SimLink[]>([]);
   const nodeElsRef = useRef(new Map<string, SVGGElement>());
   const edgeElsRef = useRef(new Map<string, SVGLineElement>());
+  const hullElsRef = useRef(new Map<string, SVGPathElement>());
+  const axisLabelsRef = useRef<SVGGElement | null>(null);
+  const edgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const signatureRef = useRef("");
   const initialFitDoneRef = useRef(false);
   const initialFitFrameRef = useRef<number | null>(null);
@@ -109,18 +168,11 @@ export function GraphView({
     >(),
   );
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const dragRef = useRef<{
     id: number;
     node?: SimNode;
     start: { x: number; y: number };
     moved: boolean;
-  } | null>(null);
-  const pinchRef = useRef<{
-    distance: number;
-    x: number;
-    y: number;
-    view: typeof view;
   } | null>(null);
 
   const graph = useMemo(() => buildNoteGraph(notes), [notes]);
@@ -128,6 +180,54 @@ export function GraphView({
     () => new Map(notes.map((note) => [note.id, note])),
     [notes],
   );
+
+  const radiusFor = useMemo(() => {
+    const degree = new Map<string, number>();
+    for (const edge of graph.edges)
+      for (const id of [edge.source, edge.target])
+        degree.set(id, (degree.get(id) ?? 0) + 1);
+    const scale = scaleSqrt()
+      .domain([0, Math.max(1, ...degree.values())])
+      .range([7, 15]);
+    return (id: string) => scale(degree.get(id) ?? 0);
+  }, [graph]);
+  const times = useMemo(
+    () =>
+      new Map(
+        notes
+          .map((note) => [note.id, Date.parse(note.createdAt)] as const)
+          .filter(([, time]) => Number.isFinite(time)),
+      ),
+    [notes],
+  );
+  const [minTime, maxTime] = extent(times.values());
+  const timeScale = useMemo(() => {
+    if (minTime == null || maxTime == null) return null;
+    const width = Math.max(600, Math.sqrt(times.size) * 140);
+    return scaleTime()
+      .domain(
+        minTime === maxTime
+          ? [minTime - 864e5, maxTime + 864e5]
+          : [minTime, maxTime],
+      )
+      .range([-width / 2, width / 2]);
+  }, [minTime, maxTime, times.size]);
+  const radiusRef = useRef(radiusFor);
+  radiusRef.current = radiusFor;
+  const timesRef = useRef(times);
+  timesRef.current = times;
+  const timeScaleRef = useRef<ScaleTime<number, number> | null>(timeScale);
+  timeScaleRef.current = timeScale;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const groupsRef = useRef(showGroups);
+  groupsRef.current = showGroups;
+  const similarity = useMemo(
+    () => (layout === "similarity" ? similarityEdges(notes) : []),
+    [layout, notes],
+  );
+  const similarityRef = useRef<SimilarityEdge[]>(similarity);
+  similarityRef.current = similarity;
 
   const suggestions = useMemo(
     () => buildRelatedNotes(notes, graph.edges),
@@ -152,10 +252,17 @@ export function GraphView({
   const anchorId =
     exploredId && lookupById.has(exploredId) ? exploredId : activeId;
   const anchor = graph.nodes.find((node) => node.id === anchorId);
-  const visibleIds = useMemo(
-    () => visibleGraphIds(layoutGraph, neighbors, filters, anchorId),
-    [layoutGraph, neighbors, filters, anchorId],
-  );
+  const visibleIds = useMemo(() => {
+    const ids = visibleGraphIds(layoutGraph, neighbors, filters, anchorId);
+    if (range)
+      for (const id of ids) {
+        const time = times.get(id);
+        if (time == null || time < range[0] || time > range[1]) ids.delete(id);
+      }
+    return ids;
+  }, [layoutGraph, neighbors, filters, anchorId, range, times]);
+  const visibleIdsRef = useRef(visibleIds);
+  visibleIdsRef.current = visibleIds;
   const visibleNodes = graph.nodes.filter((node) => visibleIds.has(node.id));
   const visibleEdges = graph.edges.filter(
     (edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target),
@@ -180,6 +287,9 @@ export function GraphView({
           : [],
     ),
   );
+  const canvasEdges = graph.edges.length > canvasEdgeThreshold;
+  const highlightedIdRef = useRef(highlightedId);
+  highlightedIdRef.current = highlightedId;
   const highlightedIds = useMemo(
     () => neighborhood(neighbors, highlightedId, 1),
     [neighbors, highlightedId],
@@ -207,7 +317,10 @@ export function GraphView({
     const sim = forceSimulation<SimNode>([])
       .velocityDecay(0.55)
       .force("charge", forceManyBody<SimNode>().strength(-100).distanceMax(220))
-      .force("collide", forceCollide<SimNode>(28))
+      .force(
+        "collide",
+        forceCollide<SimNode>((node) => radiusRef.current(node.id) + 18),
+      )
       .on("tick", () => {
         for (const node of nodesRef.current) {
           const el = nodeElsRef.current.get(node.id);
@@ -232,6 +345,7 @@ export function GraphView({
             el.setAttribute("y2", String(target.y));
           }
         }
+        updateOverlays();
       });
     simulationRef.current = sim;
     updatePositionForces();
@@ -294,9 +408,10 @@ export function GraphView({
       forceLink<SimNode, SimLink>(edgesRef.current)
         .id((node) => node.id)
         .distance((edge) => (edge.related ? 120 : 80))
-        .strength((edge) => (edge.related ? 0.045 : 0.65))
+        .strength(linkStrength)
         .iterations(2),
     );
+    if (layoutRef.current === "similarity") updatePositionForces();
     sim.alpha(0.3).restart();
     scheduleInitialFit();
   }, [layoutGraph]);
@@ -313,11 +428,12 @@ export function GraphView({
       if (previous.width !== width || previous.height !== height)
         cancelGesture();
       if (previous.width && previous.height) {
-        setView((current) => ({
+        const current = viewRef.current;
+        setCamera({
           ...current,
           x: current.x + (width - previous.width) / 2,
           y: current.y + (height - previous.height) / 2,
-        }));
+        });
       } else {
         for (const node of nodesRef.current) {
           node.homeX = width / 2;
@@ -336,8 +452,7 @@ export function GraphView({
     cancelGesture();
     const saved = savedViewRef.current;
     if (saved) {
-      setView(saved.view);
-      viewRef.current = saved.view;
+      setCamera(saved.view);
       sizeRef.current = saved.size;
     }
     setExpanded(false);
@@ -435,8 +550,7 @@ export function GraphView({
       y: point.y - ((point.y - current.y) * k) / current.k,
       k,
     };
-    viewRef.current = next;
-    setView(next);
+    setCamera(next);
   }
 
   function fitGraph() {
@@ -476,8 +590,7 @@ export function GraphView({
       y: rect.height / 2 - ((top + bottom) / 2) * k,
       k,
     };
-    viewRef.current = next;
-    setView(next);
+    setCamera(next);
   }
 
   function centerActive() {
@@ -495,8 +608,7 @@ export function GraphView({
       y: rect.height / 2 - node.y * k,
       k,
     };
-    viewRef.current = next;
-    setView(next);
+    setCamera(next);
   }
 
   function registerNodeEl(id: string, el: SVGGElement | null) {
@@ -532,35 +644,260 @@ export function GraphView({
     };
   }
 
-  function handleWheel(event: WheelEvent) {
-    event.preventDefault();
-    const rect = svgRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const mouseX = event.clientX - rect.left;
-    const mouseY = event.clientY - rect.top;
-    const factor = event.deltaY < 0 ? 1.1 : 1 / 1.1;
-    zoomTo(viewRef.current.k * factor, { x: mouseX, y: mouseY });
+  function setCamera(next: { x: number; y: number; k: number }) {
+    const svg = svgRef.current;
+    if (svg && zoomRef.current)
+      zoomRef.current.transform(
+        select(svg) as never,
+        zoomIdentity.translate(next.x, next.y).scale(next.k),
+      );
+    else {
+      viewRef.current = next;
+      setView(next);
+    }
   }
 
   useEffect(() => {
     const svg = svgRef.current;
-    if (!svg) return;
-    svg.addEventListener("wheel", handleWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", handleWheel);
+    if (!svg || !zoomRef.current) return;
+    // @types/d3-zoom expects d3-transition's Selection augmentation; runtime is fine.
+    const selection = select(svg).call(zoomRef.current as never);
+    return () => {
+      selection.on(".zoom", null);
+    };
   }, []);
 
   function updatePositionForces() {
-    const strength = (node: SimNode) =>
-      draggedComponentRef.current.has(node.id) ? 0 : 0.035;
-    simulationRef.current?.force(
-      "x",
-      forceX<SimNode>((node) => node.homeX ?? 0).strength(strength),
-    );
-    simulationRef.current?.force(
+    const sim = simulationRef.current;
+    if (!sim) return;
+    const dragged = (node: SimNode) => draggedComponentRef.current.has(node.id);
+    const strength = (node: SimNode) => (dragged(node) ? 0 : 0.035);
+    const scale =
+      layoutRef.current === "timeline" ? timeScaleRef.current : null;
+    if (scale) {
+      const cx = sizeRef.current.width / 2;
+      const timeOf = (node: SimNode) => timesRef.current.get(node.id);
+      sim.force(
+        "x",
+        forceX<SimNode>((node) => {
+          const time = timeOf(node);
+          return time == null ? cx : cx + scale(time);
+        }).strength((node) =>
+          dragged(node) ? 0 : timeOf(node) == null ? 0.02 : 0.5,
+        ),
+      );
+    } else
+      sim.force(
+        "x",
+        forceX<SimNode>((node) => node.homeX ?? 0).strength(strength),
+      );
+    sim.force(
       "y",
-      forceY<SimNode>((node) => node.homeY ?? 0).strength(strength),
+      forceY<SimNode>((node) => node.homeY ?? 0).strength(
+        scale ? (node) => (dragged(node) ? 0 : 0.06) : strength,
+      ),
+    );
+    // Timeline and similarity layouts weaken wikilinks (see linkStrength).
+    (sim.force("link") as ForceLink<SimNode, SimLink> | undefined)?.strength(
+      linkStrength,
+    );
+    const folderCount = new Set(nodesRef.current.map((node) => node.folderId))
+      .size;
+    sim.force(
+      "cluster",
+      layoutRef.current === "links" && groupsRef.current && folderCount > 1
+        ? clusterForce(dragged)
+        : null,
+    );
+    const ids = new Set(nodesRef.current.map((node) => node.id));
+    sim.force(
+      "similar",
+      layoutRef.current === "similarity"
+        ? forceLink<
+            SimNode,
+            SimilarityEdge & {
+              source: string | SimNode;
+              target: string | SimNode;
+            }
+          >(
+            similarityRef.current
+              .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+              .map((edge) => ({ ...edge })),
+          )
+            .id((node) => node.id)
+            .distance((edge) => 40 + 110 * (1 - edge.score))
+            .strength((edge) => 0.1 + 0.6 * edge.score)
+        : null,
     );
   }
+
+  function linkStrength(edge: SimLink) {
+    // Dates or wording drive those layouts, so wikilinks only nudge.
+    if (layoutRef.current !== "links") return 0.02;
+    return edge.related ? 0.045 : 0.65;
+  }
+
+  // Pulls each folder toward its own slot on a ring around the graph centroid.
+  function clusterForce(dragged: (node: SimNode) => boolean) {
+    let nodes: SimNode[] = [];
+    let offsets = new Map<string | null, { x: number; y: number }>();
+    const force = (alpha: number) => {
+      let cx = 0,
+        cy = 0,
+        n = 0;
+      for (const node of nodes)
+        if (node.x != null && node.y != null) {
+          cx += node.x;
+          cy += node.y;
+          n += 1;
+        }
+      if (!n) return;
+      cx /= n;
+      cy /= n;
+      for (const node of nodes) {
+        const offset = offsets.get(node.folderId);
+        if (!offset || node.x == null || node.y == null || dragged(node))
+          continue;
+        node.vx = (node.vx ?? 0) + (cx + offset.x - node.x) * alpha * 0.15;
+        node.vy = (node.vy ?? 0) + (cy + offset.y - node.y) * alpha * 0.15;
+      }
+    };
+    force.initialize = (next: SimNode[]) => {
+      nodes = next;
+      const groups = [...new Set(next.map((node) => node.folderId))].sort(
+        (a, b) => (a ?? "").localeCompare(b ?? ""),
+      );
+      const radius = 24 * Math.sqrt(next.length);
+      offsets = new Map(
+        groups.map((id, index) => {
+          const angle = (index / groups.length) * 2 * Math.PI;
+          return [
+            id,
+            { x: radius * Math.cos(angle), y: radius * Math.sin(angle) },
+          ];
+        }),
+      );
+    };
+    return force;
+  }
+
+  function drawCanvasEdges() {
+    const canvas = edgeCanvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    const { width, height } = sizeRef.current;
+    const ratio = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(width * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const { x, y, k } = viewRef.current;
+    context.setTransform(ratio * k, 0, 0, ratio * k, ratio * x, ratio * y);
+    const styles = getComputedStyle(canvas);
+    const highlighted = highlightedIdRef.current;
+    const visible = visibleIdsRef.current;
+    for (const pass of ["normal", "highlighted"] as const) {
+      context.beginPath();
+      for (const edge of edgesRef.current) {
+        if (edge.related) continue;
+        const source = edge.source as SimNode;
+        const target = edge.target as SimNode;
+        if (!visible.has(source.id) || !visible.has(target.id)) continue;
+        const touches =
+          highlighted != null &&
+          (source.id === highlighted || target.id === highlighted);
+        if (touches !== (pass === "highlighted")) continue;
+        context.moveTo(source.x ?? 0, source.y ?? 0);
+        context.lineTo(target.x ?? 0, target.y ?? 0);
+      }
+      context.lineWidth = (pass === "highlighted" ? 1.5 : 1) / k;
+      context.strokeStyle = styles.getPropertyValue(
+        pass === "highlighted" ? "--accent" : "--line",
+      );
+      context.globalAlpha = pass === "normal" && highlighted ? 0.25 : 1;
+      context.stroke();
+    }
+  }
+
+  function updateOverlays() {
+    if (edgeCanvasRef.current) drawCanvasEdges();
+    if (hullElsRef.current.size) {
+      const points = new Map<string, [number, number][]>();
+      for (const node of nodesRef.current) {
+        if (
+          !node.folderId ||
+          node.x == null ||
+          node.y == null ||
+          !visibleIdsRef.current.has(node.id)
+        )
+          continue;
+        const r = radiusRef.current(node.id) + 14;
+        const list = points.get(node.folderId) ?? [];
+        for (let step = 0; step < 8; step += 1)
+          list.push([
+            node.x + r * Math.cos((step * Math.PI) / 4),
+            node.y + r * Math.sin((step * Math.PI) / 4),
+          ]);
+        points.set(node.folderId, list);
+      }
+      for (const [id, el] of hullElsRef.current) {
+        const hull = polygonHull(points.get(id) ?? []);
+        el.setAttribute("d", (hull && hullLine(hull)) || "");
+      }
+    }
+    if (axisLabelsRef.current) {
+      let top = Infinity;
+      for (const node of nodesRef.current)
+        if (node.y != null && visibleIdsRef.current.has(node.id))
+          top = Math.min(top, node.y);
+      if (Number.isFinite(top))
+        axisLabelsRef.current.setAttribute(
+          "transform",
+          `translate(0,${top - 40})`,
+        );
+    }
+  }
+
+  // Settle the new layout off-screen to fit the camera, then animate into it.
+  function relayout() {
+    const sim = simulationRef.current;
+    if (!sim || !nodesRef.current.length) return;
+    cancelGesture();
+    if (layoutRef.current !== "timeline")
+      for (const node of nodesRef.current) {
+        node.homeX = sizeRef.current.width / 2;
+        node.homeY = sizeRef.current.height / 2;
+      }
+    else
+      for (const node of nodesRef.current)
+        node.homeY = sizeRef.current.height / 2;
+    updatePositionForces();
+    const start = nodesRef.current.map((node) => [node.x, node.y] as const);
+    sim.stop().alpha(0.8).tick(240);
+    fitGraph();
+    nodesRef.current.forEach((node, index) => {
+      [node.x, node.y] = start[index];
+      node.vx = node.vy = 0;
+    });
+    sim.on("tick")?.call(sim);
+    sim.alpha(0.8).restart();
+  }
+
+  const layoutModeKey = `${layout}:${showGroups}`;
+  const layoutModeRef = useRef(layoutModeKey);
+  useEffect(() => {
+    if (layoutModeRef.current === layoutModeKey) return;
+    layoutModeRef.current = layoutModeKey;
+    relayout();
+  }, [layoutModeKey]);
+  useEffect(() => {
+    if (layout === "similarity") updatePositionForces();
+  }, [similarity]);
+  useEffect(() => {
+    updateOverlays();
+  });
 
   function beginNodeDrag(node: SimNode) {
     const component = new Set<string>([node.id]);
@@ -618,14 +955,10 @@ export function GraphView({
   }
 
   function cancelGesture() {
+    const id = dragRef.current?.id;
+    if (id != null && svgRef.current?.hasPointerCapture?.(id))
+      svgRef.current.releasePointerCapture(id);
     releaseDrag();
-    const ids = [...pointersRef.current.keys()];
-    pointersRef.current.clear();
-    pinchRef.current = null;
-    for (const id of ids) {
-      if (svgRef.current?.hasPointerCapture?.(id))
-        svgRef.current.releasePointerCapture(id);
-    }
   }
 
   useEffect(() => {
@@ -636,29 +969,12 @@ export function GraphView({
     };
   }, []);
 
-  function beginPinch() {
-    const [a, b] = [...pointersRef.current.values()];
-    if (!a || !b) return;
-    releaseDrag();
-    pinchRef.current = {
-      distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
-      x: (a.x + b.x) / 2,
-      y: (a.y + b.y) / 2,
-      view: { ...viewRef.current },
-    };
-  }
-
+  // Background pan, wheel and pinch belong to d3-zoom; pointers here only drag nodes.
   function handlePointerDown(event: ReactPointerEvent<SVGSVGElement>) {
-    if (event.button !== 0 || pointersRef.current.size >= 2) return;
-    event.preventDefault();
+    if (event.button !== 0) return;
     const svg = event.currentTarget;
-    svg.setPointerCapture?.(event.pointerId);
-    pointersRef.current.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-    });
-    if (pointersRef.current.size === 2) {
-      beginPinch();
+    if (dragRef.current) {
+      cancelGesture();
       return;
     }
     const el =
@@ -668,100 +984,52 @@ export function GraphView({
     const node = nodesRef.current.find(
       (candidate) => candidate.id === el?.dataset.noteId,
     );
-    if (el) el.focus();
-    else svg.focus();
+    if (!el || !node) {
+      svg.focus();
+      return;
+    }
+    event.preventDefault();
+    svg.setPointerCapture?.(event.pointerId);
+    el.focus();
     dragRef.current = {
       id: event.pointerId,
       node,
       start: { x: event.clientX, y: event.clientY },
       moved: false,
     };
-    if (node) {
-      node.fx = node.x;
-      node.fy = node.y;
-    }
+    node.fx = node.x;
+    node.fy = node.y;
   }
 
   function handlePointerMove(event: ReactPointerEvent<SVGSVGElement>) {
-    const previous = pointersRef.current.get(event.pointerId);
-    if (!previous) return;
-    pointersRef.current.set(event.pointerId, {
-      x: event.clientX,
-      y: event.clientY,
-    });
-    const pinch = pinchRef.current;
-    if (pinch) {
-      const [a, b] = [...pointersRef.current.values()];
-      const rect = svgRef.current?.getBoundingClientRect();
-      if (!a || !b || !rect) return;
-      const k = Math.min(
-        maxZoom,
-        Math.max(
-          minZoom,
-          (pinch.view.k * Math.hypot(b.x - a.x, b.y - a.y)) / pinch.distance,
-        ),
-      );
-      const next = {
-        x:
-          (a.x + b.x) / 2 -
-          rect.left -
-          ((pinch.x - rect.left - pinch.view.x) * k) / pinch.view.k,
-        y:
-          (a.y + b.y) / 2 -
-          rect.top -
-          ((pinch.y - rect.top - pinch.view.y) * k) / pinch.view.k,
-        k,
-      };
-      viewRef.current = next;
-      setView(next);
-      return;
-    }
     const drag = dragRef.current;
-    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag?.node || drag.id !== event.pointerId) return;
     if (
       !drag.moved &&
       Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) > 4
     ) {
       drag.moved = true;
-      if (drag.node) beginNodeDrag(drag.node);
+      beginNodeDrag(drag.node);
     }
-    if (drag.node && drag.moved) {
-      const point = clientToGraphPoint(event.clientX, event.clientY);
-      drag.node.x = drag.node.fx = point.x;
-      drag.node.y = drag.node.fy = point.y;
-      drag.node.vx = drag.node.vy = 0;
-      const sim = simulationRef.current;
-      sim?.on("tick")?.call(sim);
-    } else if (!drag.node) {
-      const current = viewRef.current;
-      const next = {
-        ...current,
-        x: current.x + event.clientX - previous.x,
-        y: current.y + event.clientY - previous.y,
-      };
-      viewRef.current = next;
-      setView(next);
-    }
+    if (!drag.moved) return;
+    const point = clientToGraphPoint(event.clientX, event.clientY);
+    drag.node.x = drag.node.fx = point.x;
+    drag.node.y = drag.node.fy = point.y;
+    drag.node.vx = drag.node.vy = 0;
+    const sim = simulationRef.current;
+    sim?.on("tick")?.call(sim);
   }
 
   function handlePointerUp(event: ReactPointerEvent<SVGSVGElement>) {
-    if (!pointersRef.current.has(event.pointerId)) return;
     const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) return;
     const selected =
-      !pinchRef.current &&
-      drag?.id === event.pointerId &&
       !drag.moved &&
       Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) <=
         4
         ? drag.node?.id
         : undefined;
-    pointersRef.current.delete(event.pointerId);
-    releaseDrag();
-    pinchRef.current = null;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId))
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    for (const [id, point] of pointersRef.current)
-      dragRef.current = { id, start: point, moved: true };
+    cancelGesture();
     const note = selected ? lookupById.get(selected) : undefined;
     if (note) selectGraphNote(note);
   }
@@ -781,8 +1049,7 @@ export function GraphView({
         x: rect.width / 2 - node.x * current.k,
         y: rect.height / 2 - node.y * current.k,
       };
-      viewRef.current = next;
-      setView(next);
+      setCamera(next);
     }
   }
 
@@ -808,8 +1075,7 @@ export function GraphView({
           current.y +
           (event.key === "ArrowUp" ? 40 : event.key === "ArrowDown" ? -40 : 0),
       };
-      viewRef.current = next;
-      setView(next);
+      setCamera(next);
     } else return;
     event.preventDefault();
     event.stopPropagation();
@@ -873,6 +1139,44 @@ export function GraphView({
                 Tag
               </button>
             </div>
+            <button
+              className="graph-control"
+              type="button"
+              aria-label="Group notes by folder"
+              title="Group notes by folder"
+              aria-pressed={showGroups && layout === "links"}
+              disabled={layout !== "links"}
+              onClick={() => setShowGroups((current) => !current)}
+            >
+              <Group size={16} />
+            </button>
+            <button
+              className="graph-control"
+              type="button"
+              aria-label="Timeline layout"
+              title="Timeline layout: notes ordered by creation date"
+              aria-pressed={layout === "timeline"}
+              disabled={!timeScale}
+              onClick={() => {
+                if (layout === "timeline") setRange(null);
+                setLayout(layout === "timeline" ? "links" : "timeline");
+              }}
+            >
+              <CalendarRange size={16} />
+            </button>
+            <button
+              className="graph-control"
+              type="button"
+              aria-label="Similarity map"
+              title="Similarity map: notes with similar wording and tags gather"
+              aria-pressed={layout === "similarity"}
+              onClick={() => {
+                setRange(null);
+                setLayout(layout === "similarity" ? "links" : "similarity");
+              }}
+            >
+              <Sparkles size={16} />
+            </button>
             <button
               ref={expandButtonRef}
               className="graph-control"
@@ -944,6 +1248,13 @@ export function GraphView({
         </div>
       )}
       <div className="graph-stage">
+        {canvasEdges && (
+          <canvas
+            ref={edgeCanvasRef}
+            className="graph-edge-canvas"
+            aria-hidden="true"
+          />
+        )}
         <svg
           ref={svgRef}
           className="graph-canvas"
@@ -956,10 +1267,59 @@ export function GraphView({
           onPointerUp={handlePointerUp}
           onPointerCancel={cancelGesture}
           onLostPointerCapture={(event) => {
-            if (pointersRef.current.has(event.pointerId)) cancelGesture();
+            if (dragRef.current?.id === event.pointerId) cancelGesture();
           }}
         >
           <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
+            {layout === "links" && showGroups && (
+              <g className="graph-hulls">
+                {folders
+                  .filter((folder) =>
+                    visibleNodes.some((node) => node.folderId === folder.id),
+                  )
+                  .map((folder) => {
+                    const color =
+                      folderColors[folder.color] ?? folderColors.slate;
+                    return (
+                      <path
+                        key={folder.id}
+                        ref={(el) => {
+                          if (el) hullElsRef.current.set(folder.id, el);
+                          else hullElsRef.current.delete(folder.id);
+                        }}
+                        className="graph-hull"
+                        fill={color}
+                        stroke={color}
+                      >
+                        <title>{folder.name}</title>
+                      </path>
+                    );
+                  })}
+              </g>
+            )}
+            {layout === "timeline" && timeScale && (
+              <g className="graph-time-axis" aria-hidden="true">
+                {timeScale.ticks(6).map((tick) => {
+                  const x = sizeRef.current.width / 2 + timeScale(tick);
+                  return <line key={+tick} x1={x} x2={x} y1={-1e4} y2={1e4} />;
+                })}
+                <g ref={axisLabelsRef}>
+                  {timeScale.ticks(6).map((tick) => (
+                    <text
+                      key={+tick}
+                      x={sizeRef.current.width / 2 + timeScale(tick)}
+                      textAnchor="middle"
+                      style={{ fontSize: 11 / view.k }}
+                    >
+                      {tick.toLocaleDateString(undefined, {
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </text>
+                  ))}
+                </g>
+              </g>
+            )}
             <g className="graph-related-edges">
               {relatedEdges.map((edge) => {
                 const id = edgeId(edge.source, edge.target);
@@ -984,7 +1344,7 @@ export function GraphView({
               })}
             </g>
             <g className="graph-edges">
-              {graph.edges.map((edge) => {
+              {(canvasEdges ? [] : graph.edges).map((edge) => {
                 const id = edgeId(edge.source, edge.target);
                 return (
                   <line
@@ -1079,7 +1439,7 @@ export function GraphView({
                     }
                   }}
                 >
-                  <circle r={10} fill={colorFor(node)} />
+                  <circle r={radiusFor(node.id)} fill={colorFor(node)} />
                   <title>
                     {[node.title || "Untitled", relatedReasons.get(node.id)]
                       .filter(Boolean)
@@ -1112,8 +1472,8 @@ export function GraphView({
                       node.id === highlightedId ||
                       node.id === activeId ||
                       node.id === anchorId
-                        ? 12 + 12 / view.k
-                        : 22
+                        ? radiusFor(node.id) + 2 + 12 / view.k
+                        : radiusFor(node.id) + 12
                     }
                     textAnchor="middle"
                   >
@@ -1161,6 +1521,13 @@ export function GraphView({
           </details>
         )}
       </div>
+      {layout === "timeline" && (
+        <TimelineBrush
+          times={[...times.values()]}
+          range={range}
+          onRange={setRange}
+        />
+      )}
       <div
         className="graph-navigation"
         role="group"
