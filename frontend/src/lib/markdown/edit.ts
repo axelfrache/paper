@@ -223,6 +223,28 @@ export function insertLineBreak(value: string, caret: Caret) {
   return { value: lines.join("\n"), caret: { line: caret.line + 1, col: prefix.length } };
 }
 
+/**
+ * Nests (direction 1) or un-nests (-1) every list item the range touches by two spaces.
+ * Returns null when no list item is in range, so Tab keeps its default elsewhere.
+ */
+export function indentListLines(value: string, range: TextRange, direction: 1 | -1) {
+  const lines = value.split("\n");
+  const code = codeLines(lines);
+  const { start, end } = normalizeRange(range);
+  let found = false;
+  let caretShift = 0;
+  for (let index = start.line; index <= end.line; index += 1) {
+    const match = code[index] ? null : /^(\s*)(-\s\[[ xX]\]\s|[-*]\s|\d+[.)]\s)/.exec(lines[index] ?? "");
+    if (!match) continue;
+    found = true;
+    const shift = direction > 0 ? 2 : -Math.min(2, match[1].length);
+    lines[index] = shift > 0 ? `  ${lines[index]}` : lines[index].slice(-shift);
+    if (index === end.line) caretShift = shift;
+  }
+  if (!found) return null;
+  return { value: lines.join("\n"), caret: { line: end.line, col: Math.max(0, end.col + caretShift) } };
+}
+
 export function joinWithPreviousLine(value: string, caret: Caret) {
   const lines = value.split("\n");
   const previousLength = lines[caret.line - 1]?.length ?? 0;

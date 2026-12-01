@@ -7,6 +7,7 @@ import {
   deleteRange,
   focusCaret,
   fullTextRange,
+  indentListLines,
   insertLineBreak,
   insertText,
   isCollapsedRange,
@@ -210,6 +211,16 @@ describe("markdown editing operations", () => {
       value: "- [x] done\n- [ ] ",
       caret: { line: 1, col: 6 },
     });
+  });
+
+  it("nests and un-nests list items with tab", () => {
+    const at = (line: number, col: number) => ({ start: { line, col }, end: { line, col } });
+    expect(indentListLines("- a\n- b", at(1, 3), 1)).toEqual({ value: "- a\n  - b", caret: { line: 1, col: 5 } });
+    expect(indentListLines("- a\n  1. b", at(1, 6), -1)).toEqual({ value: "- a\n1. b", caret: { line: 1, col: 4 } });
+    expect(indentListLines("- [ ] a\n- b", { start: { line: 0, col: 0 }, end: { line: 1, col: 3 } }, 1)?.value).toBe("  - [ ] a\n  - b");
+    expect(indentListLines("- a", at(0, 3), -1)).toEqual({ value: "- a", caret: { line: 0, col: 3 } });
+    expect(indentListLines("plain", at(0, 2), 1)).toBeNull();
+    expect(indentListLines("```\n- code\n```", at(1, 2), 1)).toBeNull();
   });
 
   it("exits an empty list item on enter", () => {
