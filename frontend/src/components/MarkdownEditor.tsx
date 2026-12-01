@@ -2385,10 +2385,19 @@ function renderMarkdown(el: HTMLDivElement | null, value: string, activeLine: nu
   const template = document.createElement("div");
   template.innerHTML = html;
   const desired = Array.from(template.children);
+  // Match previews by source, not line number: edits above a diagram move it.
+  // Keep each occurrence separate so identical diagrams retain unique SVG IDs.
+  const previewsBySource = new Map<string, HTMLElement[]>();
+  for (const preview of el.querySelectorAll<HTMLElement>("[data-mermaid]")) {
+    const source = preview.dataset.mermaid!;
+    const previews = previewsBySource.get(source) ?? [];
+    previews.push(preview);
+    previewsBySource.set(source, previews);
+  }
   desired.forEach((line, index) => {
     const current = el.children[index];
-    const preview = current?.querySelector<HTMLElement>("[data-mermaid]");
     const nextPreview = line.querySelector<HTMLElement>("[data-mermaid]");
+    const preview = nextPreview ? previewsBySource.get(nextPreview.dataset.mermaid!)?.shift() : undefined;
     if (preview && nextPreview && preview.dataset.mermaid === nextPreview.dataset.mermaid) {
       nextPreview.replaceWith(preview.cloneNode(true));
     }
@@ -2398,10 +2407,10 @@ function renderMarkdown(el: HTMLDivElement | null, value: string, activeLine: nu
       current.className = line.className;
       return;
     }
-    if (!current) el.appendChild(line);
-    else if (!current.isEqualNode(line)) {
-      if (preview && nextPreview && preview.dataset.mermaid === nextPreview.dataset.mermaid) line.querySelector("[data-mermaid]")!.replaceWith(preview);
-      current.replaceWith(line);
+    if (!current || !current.isEqualNode(line)) {
+      if (preview) line.querySelector("[data-mermaid]")!.replaceWith(preview);
+      if (current) current.replaceWith(line);
+      else el.appendChild(line);
     }
   });
   while (el.children.length > desired.length) el.lastElementChild?.remove();

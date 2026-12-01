@@ -1,3 +1,4 @@
+import mermaid from "mermaid";
 import { act, useState } from "react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -2041,4 +2042,47 @@ describe("Note references", () => {
     expect(host.querySelectorAll(".wikilink-menu-row")).toHaveLength(0);
     expect(host.querySelector(".wikilink-menu")?.textContent).toContain("No matching notes");
   });
+});
+
+it("keeps Mermaid SVGs and pending previews when lines are inserted or removed above them", async () => {
+  const diagram = "```mermaid\nflowchart LR\nA --> B\n```";
+  const host = mount(`Before\n${diagram}\n${diagram}\nAfter`);
+  const editor = editorFrom(host);
+  await vi.waitFor(() => expect(editor.querySelectorAll("[data-mermaid] svg")).toHaveLength(2));
+  const previews = Array.from(editor.querySelectorAll("[data-mermaid]"));
+  const svgs = previews.map((preview) => preview.firstChild);
+  const calls = vi.mocked(mermaid.render).mock.calls.length;
+  act(() => {
+    editor.focus();
+    placeCaret(editor, { line: 0, col: 6 });
+    editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(valueFrom(host)).toBe(`Before\n\n${diagram}\n${diagram}\nAfter`);
+  expect(Array.from(editor.querySelectorAll("[data-mermaid]"))).toEqual(previews);
+  previews.forEach((preview, index) => expect(preview.firstChild).toBe(svgs[index]));
+  act(() => editor.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true })));
+  expect(valueFrom(host)).toBe(`Before\n${diagram}\n${diagram}\nAfter`);
+  previews.forEach((preview, index) => expect(preview.firstChild).toBe(svgs[index]));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(mermaid.render).toHaveBeenCalledTimes(calls);
+});
+
+it("reuses an in-flight Mermaid preview across external line shifts and rerenders changed source", async () => {
+  const diagram = "```mermaid\nflowchart LR\nA --> B\n```";
+  const host = mount("");
+  const onChange = vi.fn();
+  const render = (value: string) => act(() => root!.render(<MarkdownEditor value={value} onChange={onChange} />));
+  render(diagram);
+  const preview = editorFrom(host).querySelector("[data-mermaid]");
+  render(`Intro\n\n${diagram}`);
+  expect(editorFrom(host).querySelector("[data-mermaid]")).toBe(preview);
+  await vi.waitFor(() => expect(preview?.querySelector("svg")).not.toBeNull());
+  const svg = preview?.firstChild;
+  const calls = vi.mocked(mermaid.render).mock.calls.length;
+  render(diagram);
+  expect(editorFrom(host).querySelector("[data-mermaid]")).toBe(preview);
+  expect(preview?.firstChild).toBe(svg);
+  render(diagram.replace("A --> B", "A --> C"));
+  await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalledTimes(calls + 1));
+  expect(editorFrom(host).querySelector("[data-mermaid]")?.getAttribute("data-mermaid")).toContain("A --> C");
 });
