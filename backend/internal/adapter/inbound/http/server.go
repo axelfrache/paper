@@ -103,7 +103,7 @@ func cors(allowed []string) func(stdhttp.Handler) stdhttp.Handler {
 			if origin != "" && (allowAll || set[origin]) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Add("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 				w.Header().Set("Access-Control-Max-Age", "86400")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
