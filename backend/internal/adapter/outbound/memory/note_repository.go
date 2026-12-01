@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,8 @@ type NoteRepository struct {
 	deletedAt map[string]time.Time
 	images    map[string]domain.NoteImageRecord
 	folders   map[string]domain.Folder
+	shares    map[string]map[string]domain.NoteShare
+	users     map[string]domain.NoteShare
 }
 
 const restoreWindow = 30 * 24 * time.Hour
@@ -28,6 +31,8 @@ func NewNoteRepository() *NoteRepository {
 		notes:     make(map[string]domain.Note),
 		deletedAt: make(map[string]time.Time),
 		images:    make(map[string]domain.NoteImageRecord),
+		shares:    make(map[string]map[string]domain.NoteShare),
+		users:     make(map[string]domain.NoteShare),
 	}
 }
 
@@ -54,7 +59,7 @@ func (r *NoteRepository) Create(_ context.Context, ownerID string, draft domain.
 		UpdatedAt: now,
 	}
 	r.notes[id] = note
-	return cloneNote(note), nil
+	return r.view(note, ownerID), nil
 }
 
 func (r *NoteRepository) Update(_ context.Context, ownerID, id string, draft domain.NoteDraft) (domain.Note, error) {
@@ -62,17 +67,19 @@ func (r *NoteRepository) Update(_ context.Context, ownerID, id string, draft dom
 	defer r.mu.Unlock()
 
 	note, ok := r.notes[id]
-	if !ok || note.OwnerID != ownerID || r.isDeleted(id) {
+	if !ok || r.isDeleted(id) || !r.view(note, ownerID).Role.CanEdit() {
 		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
 	}
 
 	note.Title = draft.Title
 	note.Content = draft.Content
 	note.Tags = cloneTags(draft.Tags)
-	note.Favorite = draft.Favorite
+	if note.OwnerID == ownerID {
+		note.Favorite = draft.Favorite
+	}
 	note.UpdatedAt = time.Now().UTC()
 	r.notes[id] = note
-	return cloneNote(note), nil
+	return r.view(note, ownerID), nil
 }
 
 func (r *NoteRepository) GetByID(_ context.Context, ownerID, id string) (domain.Note, error) {
@@ -80,10 +87,23 @@ func (r *NoteRepository) GetByID(_ context.Context, ownerID, id string) (domain.
 	defer r.mu.RUnlock()
 
 	note, ok := r.notes[id]
-	if !ok || note.OwnerID != ownerID || r.isDeleted(id) {
+	if !ok || r.isDeleted(id) || r.view(note, ownerID).Role == "" {
 		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
 	}
-	return cloneNote(note), nil
+	return r.view(note, ownerID), nil
+}
+
+// view returns the note as userID sees it; Role is empty without access.
+func (r *NoteRepository) view(note domain.Note, userID string) domain.Note {
+	note = cloneNote(note)
+	if note.OwnerID == userID {
+		note.Role = domain.NoteRoleOwner
+		return note
+	}
+	note.Role = r.shares[note.ID][userID].Role
+	note.FolderID = nil
+	note.Favorite = false
+	return note
 }
 
 func (r *NoteRepository) List(_ context.Context, ownerID string) ([]domain.Note, error) {
@@ -92,8 +112,8 @@ func (r *NoteRepository) List(_ context.Context, ownerID string) ([]domain.Note,
 
 	notes := make([]domain.Note, 0, len(r.notes))
 	for _, note := range r.notes {
-		if note.OwnerID == ownerID && !r.isDeleted(note.ID) {
-			notes = append(notes, cloneNote(note))
+		if view := r.view(note, ownerID); view.Role != "" && !r.isDeleted(note.ID) {
+			notes = append(notes, view)
 		}
 	}
 	sort.Slice(notes, func(i, j int) bool {
@@ -124,7 +144,7 @@ func (r *NoteRepository) Restore(_ context.Context, ownerID, id string) (domain.
 		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
 	}
 	delete(r.deletedAt, id)
-	return cloneNote(note), nil
+	return r.view(note, ownerID), nil
 }
 
 func (r *NoteRepository) isDeleted(id string) bool {
@@ -151,6 +171,7 @@ func (r *NoteRepository) PurgeExpired(_ context.Context, olderThan time.Duration
 		}
 	}
 	for id := range expired {
+		delete(r.shares, id)
 		delete(r.notes, id)
 		delete(r.deletedAt, id)
 	}
@@ -168,10 +189,59 @@ func (r *NoteRepository) GetImage(_ context.Context, ownerID, imageID string) (d
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	image, ok := r.images[imageID]
-	if !ok || image.OwnerID != ownerID {
+	_, shared := r.shares[image.NoteID][ownerID]
+	if !ok || (image.OwnerID != ownerID && (!shared || r.isDeleted(image.NoteID))) {
 		return domain.NoteImageRecord{}, domain.NewNotFoundError("Image was not found.")
 	}
 	return image, nil
+}
+
+// AddUser registers a signed-in user so notes can be shared with them.
+func (r *NoteRepository) AddUser(id, email, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.users[strings.ToLower(email)] = domain.NoteShare{UserID: id, Email: email, Name: name}
+}
+
+func (r *NoteRepository) FindUserByEmail(_ context.Context, email string) (domain.NoteShare, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	user, ok := r.users[strings.ToLower(email)]
+	if !ok {
+		return domain.NoteShare{}, domain.NewNotFoundError("No Paper user has signed in with this email yet.")
+	}
+	return user, nil
+}
+
+func (r *NoteRepository) ListShares(_ context.Context, noteID string) ([]domain.NoteShare, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]domain.NoteShare, 0, len(r.shares[noteID]))
+	for _, share := range r.shares[noteID] {
+		out = append(out, share)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
+	return out, nil
+}
+
+func (r *NoteRepository) SaveShare(_ context.Context, noteID string, share domain.NoteShare) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.shares[noteID] == nil {
+		r.shares[noteID] = make(map[string]domain.NoteShare)
+	}
+	r.shares[noteID][share.UserID] = share
+	return nil
+}
+
+func (r *NoteRepository) DeleteShare(_ context.Context, noteID, userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.shares[noteID][userID]; !ok {
+		return domain.NewNotFoundError("This person does not have access to the note.")
+	}
+	delete(r.shares[noteID], userID)
+	return nil
 }
 
 func (r *NoteRepository) DeleteImage(_ context.Context, ownerID, imageID string) error {

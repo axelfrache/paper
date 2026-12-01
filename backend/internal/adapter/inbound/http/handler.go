@@ -104,6 +104,41 @@ func (h *Handler) RestoreNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	writeJSON(w, stdhttp.StatusOK, newNoteDTO(note))
 }
 
+func (h *Handler) ListShares(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	shares, err := h.service.ListShares(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]noteShareDTO, 0, len(shares))
+	for _, share := range shares {
+		out = append(out, newNoteShareDTO(share))
+	}
+	writeJSON(w, stdhttp.StatusOK, out)
+}
+
+func (h *Handler) ShareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var dto shareRequestDTO
+	if err := decodeJSON(w, r, &dto); err != nil {
+		writeError(w, err)
+		return
+	}
+	share, err := h.service.ShareNote(r.Context(), r.PathValue("id"), dto.Email, domain.NoteRole(dto.Role))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, newNoteShareDTO(share))
+}
+
+func (h *Handler) UnshareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if err := h.service.UnshareNote(r.Context(), r.PathValue("id"), r.PathValue("userID")); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
 func (h *Handler) AssistNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var dto assistRequestDTO
 	if err := decodeJSON(w, r, &dto); err != nil {

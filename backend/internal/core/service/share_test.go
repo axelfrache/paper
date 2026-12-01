@@ -1,0 +1,123 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/axelfrache/paper/backend/internal/adapter/outbound/memory"
+	"github.com/axelfrache/paper/backend/internal/core/domain"
+)
+
+func shareFixture(t *testing.T) (*Note, *memory.NoteRepository, map[string]context.Context, domain.Note) {
+	t.Helper()
+	repo := memory.NewNoteRepository()
+	ctxs := map[string]context.Context{}
+	for _, id := range []string{"owner", "editor", "viewer", "collab", "stranger"} {
+		repo.AddUser(id, id+"@example.com", id)
+		ctxs[id] = domain.ContextWithUser(context.Background(), domain.User{ID: id})
+	}
+	svc := NewNote(repo, nil)
+	note, err := svc.CreateNote(ctxs["owner"], domain.NoteDraft{Title: "Plan", Favorite: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for user, role := range map[string]domain.NoteRole{"editor": domain.NoteRoleEditor, "viewer": domain.NoteRoleViewer, "collab": domain.NoteRoleCollaborator} {
+		if _, err := svc.ShareNote(ctxs["owner"], note.ID, " "+user+"@EXAMPLE.com", role); err != nil {
+			t.Fatalf("share with %s: %v", user, err)
+		}
+	}
+	return svc, repo, ctxs, note
+}
+
+func isKind(err error, kind domain.ErrorKind) bool {
+	var app *domain.AppError
+	return errors.As(err, &app) && app.Kind == kind
+}
+
+func TestSharedNoteRolesControlAccess(t *testing.T) {
+	svc, _, ctxs, note := shareFixture(t)
+
+	listed, err := svc.ListNotes(ctxs["viewer"])
+	if err != nil || len(listed) != 1 || listed[0].Role != domain.NoteRoleViewer || listed[0].Favorite {
+		t.Fatalf("viewer list = %#v, %v", listed, err)
+	}
+	if _, err := svc.UpdateNote(ctxs["viewer"], note.ID, domain.NoteDraft{Title: "hacked"}); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("viewer update err = %v", err)
+	}
+	updated, err := svc.UpdateNote(ctxs["editor"], note.ID, domain.NoteDraft{Title: "Edited"})
+	if err != nil || updated.Title != "Edited" || updated.Role != domain.NoteRoleEditor {
+		t.Fatalf("editor update = %#v, %v", updated, err)
+	}
+	owned, _ := svc.GetNote(ctxs["owner"], note.ID)
+	if !owned.Favorite || owned.Title != "Edited" {
+		t.Fatalf("editor save must keep the owner's favorite: %#v", owned)
+	}
+	if _, err := svc.GetNote(ctxs["stranger"], note.ID); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("stranger get err = %v", err)
+	}
+	if err := svc.DeleteNote(ctxs["editor"], note.ID); err == nil {
+		t.Fatal("only the owner may delete the note")
+	}
+}
+
+func TestSharingPermissions(t *testing.T) {
+	svc, _, ctxs, note := shareFixture(t)
+
+	if _, err := svc.ShareNote(ctxs["editor"], note.ID, "stranger@example.com", domain.NoteRoleViewer); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("editor share err = %v", err)
+	}
+	if _, err := svc.ShareNote(ctxs["collab"], note.ID, "stranger@example.com", domain.NoteRoleViewer); err != nil {
+		t.Fatalf("collaborator share: %v", err)
+	}
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "owner@example.com", domain.NoteRoleEditor); !isKind(err, domain.KindInvalid) {
+		t.Fatalf("share with owner err = %v", err)
+	}
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "stranger@example.com", domain.NoteRoleOwner); !isKind(err, domain.KindInvalid) {
+		t.Fatalf("grant owner err = %v", err)
+	}
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "nobody@example.com", domain.NoteRoleViewer); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("unknown email err = %v", err)
+	}
+	if err := svc.UnshareNote(ctxs["editor"], note.ID, "viewer"); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("editor unshare other err = %v", err)
+	}
+	if err := svc.UnshareNote(ctxs["viewer"], note.ID, "viewer"); err != nil {
+		t.Fatalf("leave note: %v", err)
+	}
+	if _, err := svc.GetNote(ctxs["viewer"], note.ID); err == nil {
+		t.Fatal("viewer still has access after leaving")
+	}
+	shares, err := svc.ListShares(ctxs["editor"], note.ID)
+	if err != nil || len(shares) != 3 {
+		t.Fatalf("shares = %#v, %v", shares, err)
+	}
+}
+
+func TestSharedNoteImages(t *testing.T) {
+	_, repo, ctxs, note := shareFixture(t)
+	storage := &imageStorageStub{}
+	images := NewImage(repo, repo, storage)
+	png := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52}
+
+	if _, err := images.Upload(ctxs["viewer"], note.ID, domain.ImageUpload{Name: "a.png", Data: png}); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("viewer upload err = %v", err)
+	}
+	image, err := images.Upload(ctxs["editor"], note.ID, domain.ImageUpload{Name: "a.png", Data: png})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := images.Open(ctxs["viewer"], image.ID); err != nil {
+		t.Fatalf("viewer cannot open shared image: %v", err)
+	}
+	if _, err := images.Open(ctxs["stranger"], image.ID); err == nil {
+		t.Fatal("stranger opened a shared image")
+	}
+	storage.key = ""
+	if err := images.Delete(ctxs["editor"], image.ID); err == nil || storage.key != "" {
+		t.Fatalf("non-owner deleted the file: %v %q", err, storage.key)
+	}
+	if err := images.Delete(ctxs["owner"], image.ID); err != nil {
+		t.Fatalf("owner delete: %v", err)
+	}
+}

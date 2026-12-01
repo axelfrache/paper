@@ -14,6 +14,7 @@ import {
   Sun,
   Trash2,
   Undo2,
+  Users,
 } from "lucide-react";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { MarkdownEditor } from "../components/MarkdownEditor";
@@ -24,7 +25,8 @@ import {
   serializeDiagramMarker,
   stripDiagramMarkers,
 } from "../lib/diagram";
-import type { AIAction, Note, NoteImage } from "../types/note";
+import { canEditNote, ownsNote, type AIAction, type Note, type NoteImage } from "../types/note";
+import { MarkdownView } from "../components/MarkdownView";
 import type { Diagram } from "../lib/diagram";
 
 type NoteEditorProps = {
@@ -50,6 +52,7 @@ type NoteEditorProps = {
   onRemoveTag: (tag: string) => void;
   onToggleFavorite: () => void;
   onDelete: () => void;
+  onShare?: () => void;
   onSearch: () => void;
   onToggleTheme: () => void;
   onFocusNoteList: () => void;
@@ -109,6 +112,7 @@ export function NoteEditor({
   onRemoveTag,
   onToggleFavorite,
   onDelete,
+  onShare,
   onSearch,
   onToggleTheme,
   onFocusNoteList,
@@ -281,13 +285,16 @@ export function NoteEditor({
     );
   }
 
+  const readOnly = !canEditNote(note);
   return (
     <main className="editor-shell">
       <EditorTopbar
         listHidden={listHidden}
         onToggleList={onToggleList}
-        label={`Edited ${formatRelative(note.updatedAt)}`}
+        label={`${ownsNote(note) ? "" : `Shared · ${note.role} · `}Edited ${formatRelative(note.updatedAt)}`}
         favorite={note.favorite}
+        ownerActions={ownsNote(note)}
+        onShare={onShare}
         onToggleFavorite={onToggleFavorite}
         onToggleTheme={onToggleTheme}
         onSearch={onSearch}
@@ -305,6 +312,7 @@ export function NoteEditor({
             ref={titleRef}
             className="editor-title"
             value={note.title}
+            readOnly={readOnly}
             onChange={(event) => onTitleChange(event.target.value)}
             onKeyDown={(event) => {
               if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
@@ -340,12 +348,12 @@ export function NoteEditor({
             }}
           >
             {note.tags.map((tag) => (
-              <button key={tag} className="tag-chip" onClick={() => onRemoveTag(tag)}>
+              <button key={tag} className="tag-chip" disabled={readOnly} onClick={() => onRemoveTag(tag)}>
                 <span>#{tag}</span>
-                <em>×</em>
+                {readOnly ? null : <em>×</em>}
               </button>
             ))}
-            <input
+            {readOnly ? null : <input
               ref={tagInputRef}
               value={tagDraft}
               onChange={(event) => onTagDraftChange(event.target.value)}
@@ -356,10 +364,12 @@ export function NoteEditor({
                 }
               }}
               placeholder="add tag"
-            />
+            />}
           </div>
 
-          <MarkdownEditor
+          {readOnly ? (
+            <MarkdownView text={note.content} className="editor-readonly-content" />
+          ) : <MarkdownEditor
             key={note.id}
             value={note.content}
             onChange={onContentChange}
@@ -378,7 +388,7 @@ export function NoteEditor({
             exportTitle={note.title}
             diagramDescribeRequest={diagramDescribeRequest}
             placeholder="Start writing... press / to insert a block"
-          />
+          />}
           {onOpenNote ? (
             <LocalGraph notes={notes} noteId={note.id} onOpenNote={onOpenNote} />
           ) : null}
@@ -443,6 +453,8 @@ function EditorTopbar({
   label,
   favorite,
   disabledNoteActions = false,
+  ownerActions = true,
+  onShare,
   onToggleFavorite,
   onToggleTheme,
   onSearch,
@@ -457,6 +469,8 @@ function EditorTopbar({
   label: string;
   favorite: boolean;
   disabledNoteActions?: boolean;
+  ownerActions?: boolean;
+  onShare?: () => void;
   onToggleFavorite: () => void;
   onToggleTheme: () => void;
   onSearch: () => void;
@@ -499,7 +513,13 @@ function EditorTopbar({
         </div>
       ) : null}
       <div className="editor-desktop-actions">
-        <button
+        {onShare ? (
+          <button className="topbar-button" onClick={onShare} aria-label="Share" title="Share">
+            <Users size={14} strokeWidth={1.9} />
+            <span>Share</span>
+          </button>
+        ) : null}
+        {ownerActions ? <button
           className={favorite ? "topbar-button favorite" : "topbar-button"}
           onClick={onToggleFavorite}
           disabled={disabledNoteActions}
@@ -508,7 +528,7 @@ function EditorTopbar({
         >
           <Star size={14} fill={favorite ? "currentColor" : "none"} strokeWidth={1.9} />
           <span>Favorite</span>
-        </button>
+        </button> : null}
         <button
           className="topbar-icon-button"
           onClick={onToggleTheme}
@@ -525,10 +545,10 @@ function EditorTopbar({
           <Search size={14} strokeWidth={1.9} />
           <span>Search</span> <kbd>⌘K</kbd>
         </button>
-        <button className="topbar-button danger" onClick={onDelete} disabled={disabledNoteActions} aria-label="Delete" title="Delete">
+        {ownerActions ? <button className="topbar-button danger" onClick={onDelete} disabled={disabledNoteActions} aria-label="Delete" title="Delete">
           <Trash2 size={14} strokeWidth={1.9} />
           <span>Delete</span>
-        </button>
+        </button> : null}
       </div>
       <button
         className="editor-mobile-actions topbar-button"
@@ -548,20 +568,25 @@ function EditorTopbar({
           label="Note actions"
           onClose={() => setActions(null)}
         >
-          <button
+          {onShare ? (
+            <button role="menuitem" onClick={() => run(onShare)}>
+              Share
+            </button>
+          ) : null}
+          {ownerActions ? <button
             role="menuitem"
             disabled={disabledNoteActions}
             onClick={() => run(onToggleFavorite)}
           >
             {favorite ? "Remove favorite" : "Add to favorites"}
-          </button>
+          </button> : null}
           <button role="menuitem" onClick={() => run(onSearch)}>
             Search notes
           </button>
           <button role="menuitem" onClick={() => run(onToggleTheme)}>
             {theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
           </button>
-          <button
+          {ownerActions ? <button
             role="menuitem"
             className="danger"
             disabled={disabledNoteActions}
@@ -570,7 +595,7 @@ function EditorTopbar({
             }}
           >
             Delete note
-          </button>
+          </button> : null}
         </ActionMenu>
       ) : null}
     </header>

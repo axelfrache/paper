@@ -1,7 +1,7 @@
 import { ActionMenu } from "./ActionMenu";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { MoreHorizontal, Copy, PanelLeftOpen, Plus, PanelRightOpen, Search, Star, StarOff, Trash2, X } from "lucide-react";
+import { MoreHorizontal, Copy, PanelLeftOpen, Plus, PanelRightOpen, Search, Star, StarOff, Trash2, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { parseInline } from "../lib/markdown/inline";
 import type { MarkdownInline } from "../lib/markdown/inline";
@@ -10,7 +10,7 @@ import { extractTagTokens, highlightSegments, takeTrailingTag } from "../lib/not
 import { folderColors } from "./FolderDialog";
 import { noteDragType } from "./FolderNav";
 import type { Folder } from "../types/note";
-import type { Note } from "../types/note";
+import { ownsNote, type Note } from "../types/note";
 
 type NoteDirection = "previous" | "next";
 
@@ -224,6 +224,7 @@ export function NotesColumn({
             <div className="note-card-title">
               <strong>{renderHighlighted(note.title || "Untitled", query)}</strong>
               {note.favorite ? <Star size={12} fill="currentColor" strokeWidth={1.8} /> : null}
+              {ownsNote(note) ? null : <Users size={12} strokeWidth={1.8} aria-label={`Shared with you · ${note.role}`} />}
             </div>
             <p><NoteSummaryPreview content={note.content} query={query} /></p>
             {showFolders && note.folderId ? <div className="note-card-folder"><span className="folder-dot" style={{ background: folderColors[folders.find((folder) => folder.id === note.folderId)?.color ?? "slate"] }} />{folders.find((folder) => folder.id === note.folderId)?.name}</div> : null}
@@ -270,20 +271,22 @@ export function NotesColumn({
             <PanelRightOpen size={14} strokeWidth={1.8} />
             <span>Open</span>
           </button>
-          <button type="button" role="menuitem" onClick={() => runMenuAction(onFavoriteNote)}>
+          {ownsNote(menu.note) ? <button type="button" role="menuitem" onClick={() => runMenuAction(onFavoriteNote)}>
             {menu.note.favorite ? <StarOff size={14} strokeWidth={1.8} /> : <Star size={14} strokeWidth={1.8} />}
             <span>{menu.note.favorite ? "Remove favorite" : "Add to favorites"}</span>
-          </button>
+          </button> : null}
           <button type="button" role="menuitem" onClick={() => runMenuAction(onDuplicateNote)}>
             <Copy size={14} strokeWidth={1.8} />
             <span>Duplicate</span>
           </button>
-          {onMoveNotes ? <button type="button" role="menuitem" onClick={() => runMenuAction((note) => onMoveNotes(selected.has(note.id) ? selectedIds : [note.id]))}>Move to folder…</button> : null}
+          {onMoveNotes && ownsNote(menu.note) ? <button type="button" role="menuitem" onClick={() => runMenuAction((note) => onMoveNotes(selected.has(note.id) ? selectedIds : [note.id]))}>Move to folder…</button> : null}
+          {ownsNote(menu.note) ? <>
           <span className="note-context-menu-sep" aria-hidden="true"></span>
           <button type="button" role="menuitem" className="danger" onClick={() => runMenuAction(onDeleteNote)}>
             <Trash2 size={14} strokeWidth={1.8} />
             <span>Delete</span>
           </button>
+          </> : null}
         </ActionMenu>
       ) : null}
     </section>
