@@ -86,3 +86,19 @@ func (s *ImageStorage) Delete(ctx context.Context, key string) error {
 	})
 	return err
 }
+
+func (s *ImageStorage) WalkKeys(ctx context.Context, visit func(string) error) error {
+	pages := awss3.NewListObjectsV2Paginator(s.client, &awss3.ListObjectsV2Input{Bucket: aws.String(s.bucket)})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, object := range page.Contents {
+			if err := visit(aws.ToString(object.Key)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

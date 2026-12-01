@@ -1,5 +1,6 @@
+import { onAccountDeleted } from "../lib/accountDeletion";
 import { act } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 
@@ -12,6 +13,9 @@ vi.mock("../lib/api", async (importOriginal) => ({
 const { AccountMenu } = await import("./AccountMenu");
 
 let root: Root | null = null;
+beforeEach(() => {
+  deleteAccount.mockClear();
+});
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -75,3 +79,87 @@ describe("AccountMenu danger zone", () => {
     expect(deleteAccount).toHaveBeenCalledTimes(1);
   });
 });
+
+it.each([
+  ["oidc", "Delete my Paper data", "Your SSO account"],
+  ["dev", "Reset my data", "Your identity is defined"],
+  ["local", "Delete account", "Your login credentials"],
+] as const)(
+  "explains deletion for %s and lets the user cancel",
+  (provider, label, explanation) => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <AccountMenu
+          provider={provider}
+          user={{
+            id: "a",
+            email: "a@example.com",
+            name: "A",
+            roles: [],
+            isAdmin: false,
+            avatarUrl: null,
+          }}
+          onLogout={async () => {}}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain(explanation);
+    act(() => button(host, label).click());
+    type(
+      host.querySelector<HTMLInputElement>(".account-danger input")!,
+      "a@example.com",
+    );
+    act(() => button(host, "Cancel").click());
+    expect(host.querySelector(".account-danger input")).toBeNull();
+    expect(deleteAccount).not.toHaveBeenCalled();
+  },
+);
+
+it.each([true, false])(
+  "reports account deletion only on API success (%s)",
+  async (success) => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <AccountMenu
+          user={{
+            id: "delete-result",
+            email: "a@example.com",
+            name: "A",
+            roles: [],
+            isAdmin: false,
+            avatarUrl: null,
+          }}
+          onLogout={async () => {}}
+        />,
+      ),
+    );
+    const done = vi.fn();
+    const off = onAccountDeleted("delete-result", done);
+    try {
+      if (success) deleteAccount.mockResolvedValueOnce();
+      else deleteAccount.mockRejectedValueOnce(new Error("Offline"));
+      act(() => button(host, "Delete account").click());
+      type(
+        host.querySelector<HTMLInputElement>(".account-danger input")!,
+        "a@example.com",
+      );
+      await act(async () => {
+        button(host, "Delete permanently").click();
+      });
+      if (success) expect(done).toHaveBeenCalledOnce();
+      else {
+        expect(done).not.toHaveBeenCalled();
+        expect(host.textContent).toContain("Could not delete the account.");
+        expect(button(host, "Delete permanently").disabled).toBe(false);
+      }
+    } finally {
+      off();
+    }
+  },
+);

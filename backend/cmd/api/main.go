@@ -135,6 +135,24 @@ func main() {
 	}
 	defer profiles.Close()
 	profileService := service.NewProfile(profiles, imageStorage)
+	cleanupCtx, stopCleanup := context.WithCancel(context.Background())
+	defer stopCleanup()
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			ctx, cancel := context.WithTimeout(cleanupCtx, 30*time.Second)
+			if err := profiles.CleanupFiles(ctx, imageStorage); err != nil && cleanupCtx.Err() == nil {
+				log.Printf("storage cleanup failed: %v", err)
+			}
+			cancel()
+			select {
+			case <-cleanupCtx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, httpadapter.AuthHTTPConfig{
 		CookieSecure: cfg.AuthCookieSecure,

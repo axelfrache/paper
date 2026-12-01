@@ -221,7 +221,7 @@ func truncate(text string, limit int) string {
 	return text[:limit]
 }
 
-func requireAuth(service port.AuthService, next stdhttp.Handler) stdhttp.Handler {
+func requireAuth(service port.AuthService, next stdhttp.Handler, protectWrites ...bool) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		cookie, err := r.Cookie(sessionCookieName)
 		if err != nil {
@@ -232,6 +232,14 @@ func requireAuth(service port.AuthService, next stdhttp.Handler) stdhttp.Handler
 		if err != nil {
 			writeError(w, err)
 			return
+		}
+		if len(protectWrites) > 0 && protectWrites[0] {
+			release, err := service.HoldSession(r.Context(), cookie.Value, true)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			defer release()
 		}
 		next.ServeHTTP(w, r.WithContext(domain.ContextWithUser(r.Context(), user)))
 	})

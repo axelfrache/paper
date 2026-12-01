@@ -6,10 +6,11 @@ import (
 )
 
 type User struct {
-	ID    string
-	Email string
-	Name  string
-	Roles []string
+	SessionID string
+	ID        string
+	Email     string
+	Name      string
+	Roles     []string
 }
 
 func (u User) IsAdmin() bool {

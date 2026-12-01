@@ -3,9 +3,7 @@ package service
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -21,8 +19,6 @@ var avatarAllowedTypes = map[string]bool{
 	"image/gif":  true,
 	"image/webp": true,
 }
-
-var avatarKeyUnsafe = regexp.MustCompile(`[^a-zA-Z0-9_-]`)
 
 type Profile struct {
 	profiles port.UserProfileRepository
@@ -82,7 +78,11 @@ func (s *Profile) SetAvatar(ctx context.Context, upload domain.ImageUpload) (dom
 	if err != nil {
 		return domain.UserProfile{}, err
 	}
-	key := avatarKey(user.ID)
+	id, err := newImageID("")
+	if err != nil {
+		return domain.UserProfile{}, err
+	}
+	key := "avatars/" + id
 	upload.ContentType = contentType
 	upload.Name = "avatar"
 	if err := s.storage.Put(ctx, key, upload); err != nil {
@@ -92,6 +92,9 @@ func (s *Profile) SetAvatar(ctx context.Context, upload domain.ImageUpload) (dom
 	profile.AvatarContentType = contentType
 	profile.UpdatedAt = s.now().UTC()
 	if err := s.profiles.Upsert(ctx, profile); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		_ = s.storage.Delete(cleanupCtx, key)
+		cancel()
 		return domain.UserProfile{}, err
 	}
 	return profile, nil
@@ -105,11 +108,6 @@ func (s *Profile) RemoveAvatar(ctx context.Context) (domain.UserProfile, error) 
 	profile, err := s.load(ctx, user.ID)
 	if err != nil {
 		return domain.UserProfile{}, err
-	}
-	if profile.AvatarKey != "" {
-		if err := s.storage.Delete(ctx, profile.AvatarKey); err != nil {
-			return domain.UserProfile{}, err
-		}
 	}
 	profile.AvatarKey = ""
 	profile.AvatarContentType = ""
@@ -159,19 +157,6 @@ func (s *Profile) DeleteAccount(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	keys, err := s.profiles.DeleteAccount(ctx, user.ID)
-	if err != nil {
-		return err
-	}
-	// Rows are already gone, so a storage failure only leaves an orphaned file behind.
-	for _, key := range keys {
-		if err := s.storage.Delete(ctx, key); err != nil {
-			log.Printf("delete account file %q failed: %v", key, err)
-		}
-	}
-	return nil
-}
-
-func avatarKey(userID string) string {
-	return "avatars/" + avatarKeyUnsafe.ReplaceAllString(userID, "-")
+	_, err = s.profiles.DeleteAccount(ctx, user.ID, user.SessionID)
+	return err
 }

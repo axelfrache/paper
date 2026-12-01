@@ -88,5 +88,7 @@ export class AutosaveQueue<T> {
   dispose() {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    this.pending.clear();
+    this.failed.clear();
   }
 }

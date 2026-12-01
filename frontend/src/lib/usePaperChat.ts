@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatWithPaper, titleChat } from "./api";
+import { accountDeletionVersion } from "./accountDeletion";
 import { loadThreads, saveThreads } from "./chatStorage";
 import {
   chatHistory,
@@ -77,12 +78,13 @@ function initialState(userId?: string): State {
 export function usePaperChat(notes: Note[], userId?: string) {
   const [state, setState] = useState<State>(() => initialState(userId));
   const latest = useRef(state);
+  const deletionVersion = useRef(userId ? accountDeletionVersion(userId) : "");
   useEffect(() => {
     if (!userId) return;
-    const timer = setTimeout(
-      () => saveThreads(userId, Object.values(state.threads)),
-      400,
-    );
+    const timer = setTimeout(() => {
+      if (accountDeletionVersion(userId) === deletionVersion.current)
+        saveThreads(userId, Object.values(state.threads));
+    }, 400);
     return () => clearTimeout(timer);
   }, [state.threads, userId]);
   const notesRef = useRef(notes);

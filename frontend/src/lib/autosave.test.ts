@@ -51,3 +51,23 @@ it("blocks navigation after failed flushing and discards deleted notes", async (
   await queue.flush();
   expect(queue.dirty).toBe(false);
 });
+
+it("does not send a queued follow-up after the account view is disposed", async () => {
+  vi.useFakeTimers();
+  let finish!: () => void;
+  const save = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const queue = new AutosaveQueue(save, vi.fn());
+  queue.schedule("note", "first");
+  await vi.advanceTimersByTimeAsync(420);
+  queue.schedule("note", "second");
+  queue.dispose();
+  finish();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(queue.dirty).toBe(false);
+});

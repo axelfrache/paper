@@ -75,10 +75,12 @@ const emptyDraft: NoteDraft = {
 export function NotesPage({
   user,
   aiEnabled,
+  authProvider,
   onLogout,
 }: {
   user: AuthUser;
   aiEnabled: boolean;
+  authProvider: "local" | "oidc" | "dev";
   onLogout: () => Promise<void>;
 }) {
   const [notes, setNotes] = useState<Note[]>([]);
@@ -965,6 +967,7 @@ export function NotesPage({
           setSidebarHidden(true);
         }}
         user={user}
+        authProvider={authProvider}
         onLogout={async () => { await prepareNavigation(); clearThreads(user.id); await onLogout(); }}
         onResizeStart={(event) => startColumnResize("navigation", event)}
         onResizeBy={(delta) =>

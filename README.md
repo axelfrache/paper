@@ -103,6 +103,20 @@ CI checks Go formatting, vet, and tests, plus the frontend build and tests. Use 
 
 The folder storage integration test requires `PAPER_FOLDER_TEST_DATABASE_URL` pointing to a **disposable PostgreSQL database**: it recreates the notes, images, and folders tables.
 
+## Account deletion
+
+Account settings let you permanently delete your Paper data. Local authentication also removes your login credentials. With OIDC, your SSO identity and access to other applications remain active; signing in again opens an empty workspace. Dev mode resets data while retaining the configured identity. A configured bootstrap administrator is recreated at server startup without its former data.
+
+Files are queued for background deletion in PostgreSQL, with automatic retries after failures or restarts. Keep the same storage configuration until cleanup finishes. Chat history is cleared in this browser and its open tabs; other devices keep their browser-local history.
+
+For a read-only inventory of potentially orphaned files, export the database and storage settings and run from `backend/`:
+
+```bash
+go run ./cmd/storage-audit
+```
+
+The command prints unreferenced keys as JSON lines and never deletes anything. Review candidates manually: concurrent uploads can appear in the report. Account integration tests use `PAPER_ACCOUNT_TEST_DATABASE_URL` and create isolated temporary schemas; CI runs them against disposable PostgreSQL.
+
 ## License
 
 [MIT](LICENSE) · Copyright © 2026 Axel Frache.

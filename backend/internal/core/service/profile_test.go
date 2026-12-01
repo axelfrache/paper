@@ -28,7 +28,7 @@ func (r *profileRepoStub) Upsert(_ context.Context, profile domain.UserProfile) 
 	return nil
 }
 
-func (r *profileRepoStub) DeleteAccount(_ context.Context, userID string) ([]string, error) {
+func (r *profileRepoStub) DeleteAccount(_ context.Context, userID, sessionID string) ([]string, error) {
 	profile, ok := r.profiles[userID]
 	delete(r.profiles, userID)
 	if ok && profile.AvatarKey != "" {
@@ -96,12 +96,12 @@ func TestProfileRejectsNonRasterAvatar(t *testing.T) {
 	}
 }
 
-func TestProfileDeleteAccountRemovesProfileAndFiles(t *testing.T) {
+func TestProfileDeleteAccountRemovesProfileWithoutRequestTimeFileCleanup(t *testing.T) {
 	ctx := domain.ContextWithUser(context.Background(), domain.User{ID: "user-1"})
 	repo := newProfileRepoStub()
 	storage := &imageStorageStub{}
 	service := NewProfile(repo, storage)
-	profile, err := service.SetAvatar(ctx, domain.ImageUpload{Data: pngBytes()})
+	_, err := service.SetAvatar(ctx, domain.ImageUpload{Data: pngBytes()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +113,26 @@ func TestProfileDeleteAccountRemovesProfileAndFiles(t *testing.T) {
 	if _, ok := repo.profiles["user-1"]; ok {
 		t.Fatal("profile was not deleted")
 	}
-	if storage.key != profile.AvatarKey {
-		t.Fatalf("avatar file was not deleted: %q", storage.key)
+	if storage.key != "" {
+		t.Fatal("account deletion must leave file cleanup to the durable queue")
 	}
 	if err := service.DeleteAccount(context.Background()); err == nil {
 		t.Fatal("expected anonymous delete to fail")
+	}
+}
+
+func TestAvatarKeysAreUniqueAcrossReplacements(t *testing.T) {
+	ctx := domain.ContextWithUser(context.Background(), domain.User{ID: "a"})
+	service := NewProfile(newProfileRepoStub(), &imageStorageStub{})
+	first, err := service.SetAvatar(ctx, domain.ImageUpload{Data: pngBytes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.SetAvatar(ctx, domain.ImageUpload{Data: pngBytes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.AvatarKey == second.AvatarKey {
+		t.Fatal("avatar key reused")
 	}
 }

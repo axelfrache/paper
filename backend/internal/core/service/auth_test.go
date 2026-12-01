@@ -14,6 +14,7 @@ type authProviderStub struct {
 	tokens    domain.IdentityTokens
 	user      domain.User
 	refreshed int
+	onRefresh func()
 }
 
 func (p *authProviderStub) Name() string {
@@ -36,6 +37,9 @@ func (p *authProviderStub) Exchange(_ context.Context, _, _, _ string) (domain.U
 
 func (p *authProviderStub) Refresh(_ context.Context, tokens domain.IdentityTokens) (domain.IdentityTokens, error) {
 	p.refreshed++
+	if p.onRefresh != nil {
+		p.onRefresh()
+	}
 	tokens.AccessToken = "refreshed-access"
 	tokens.Expiry = time.Now().Add(time.Hour)
 	return tokens, nil
@@ -58,6 +62,18 @@ func (r *sessionRepositoryStub) Save(_ context.Context, session domain.Session) 
 	return nil
 }
 
+func (r *sessionRepositoryStub) SaveLocal(ctx context.Context, session domain.Session) error {
+	return r.Save(ctx, session)
+}
+func (r *sessionRepositoryStub) Hold(context.Context, string, bool) (func(), error) {
+	return func() {}, nil
+}
+func (r *sessionRepositoryStub) Update(ctx context.Context, session domain.Session) error {
+	if _, ok := r.sessions[session.ID]; !ok {
+		return domain.NewUnauthorizedError("Session revoked")
+	}
+	return r.Save(ctx, session)
+}
 func (r *sessionRepositoryStub) Get(_ context.Context, id string) (domain.Session, error) {
 	session, ok := r.sessions[id]
 	if !ok {
@@ -142,5 +158,26 @@ func TestAuthRejectsTamperedState(t *testing.T) {
 	}
 	if _, err := auth.CompleteLogin(context.Background(), start.StateToken, "wrong", "code"); err == nil {
 		t.Fatal("expected mismatched state to be rejected")
+	}
+}
+
+func TestRefreshDoesNotRecreateDeletedSession(t *testing.T) {
+	ctx := context.Background()
+	repo := newSessionRepositoryStub()
+	provider := &authProviderStub{user: domain.User{ID: "a"}, tokens: domain.IdentityTokens{RefreshToken: "refresh", Expiry: time.Now()}}
+	auth, err := NewAuth(provider, repo, AuthConfig{Secret: "test-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := auth.createSession(ctx, provider.user, provider.tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.onRefresh = func() { delete(repo.sessions, hashToken(token)) }
+	if _, err := auth.Authenticate(ctx, token); err == nil {
+		t.Fatal("accepted revoked session")
+	}
+	if len(repo.sessions) != 0 {
+		t.Fatal("recreated revoked session")
 	}
 }

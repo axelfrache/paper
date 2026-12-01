@@ -1,3 +1,4 @@
+import { notifyAccountDeleted } from "./accountDeletion";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -479,4 +480,25 @@ it("uses the applied whole-note draft for the next rewrite and blocks stale prop
   expect(
     chatPatch(chat.thread.turns[1], { ...updated, content: "Manual changes" }),
   ).toBeNull();
+});
+
+it("does not persist history after account deletion even if a save was scheduled", async () => {
+  vi.useFakeTimers();
+  try {
+    act(() => root.render(<Harness userId="deleted-user" />));
+    vi.mocked(chatWithPaper).mockResolvedValue({
+      text: "Private answer",
+      sourceIds: [],
+    });
+    await act(async () => {
+      await chat.send("Question");
+    });
+    notifyAccountDeleted("deleted-user");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(localStorage.getItem("paper.chat.v1.deleted-user")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

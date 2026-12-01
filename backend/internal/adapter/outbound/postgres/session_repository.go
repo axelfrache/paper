@@ -7,6 +7,7 @@ import (
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -36,11 +37,36 @@ func (r *SessionRepository) Close() {
 }
 
 func (r *SessionRepository) Save(ctx context.Context, session domain.Session) error {
+	return saveSession(ctx, r.pool, session)
+}
+
+func (r *SessionRepository) SaveLocal(ctx context.Context, session domain.Session) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	var id string
+	if err := tx.QueryRow(ctx, `select id from users where id=$1 for key share`, session.User.ID).Scan(&id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.NewUnauthorizedError("This account no longer exists.")
+		}
+		return err
+	}
+	if err := saveSession(ctx, tx, session); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func saveSession(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, session domain.Session) error {
 	roles, err := json.Marshal(session.User.Roles)
 	if err != nil {
 		return err
 	}
-	_, err = r.pool.Exec(ctx, `
+	_, err = db.Exec(ctx, `
 		insert into auth_sessions (
 			id, user_id, email, display_name, roles, token_envelope, expires_at, created_at, updated_at
 		) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -54,6 +80,56 @@ func (r *SessionRepository) Save(ctx context.Context, session domain.Session) er
 	`, session.ID, session.User.ID, session.User.Email, session.User.Name, roles, session.TokenEnvelope,
 		session.ExpiresAt, session.CreatedAt, session.UpdatedAt)
 	return err
+}
+
+// Writes hold ordered session row locks until they complete. Account deletion
+// waits for these requests before collecting files and removing user data.
+func (r *SessionRepository) Hold(ctx context.Context, id string, write bool) (func(), error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `set local lock_timeout = '5s'`); err != nil {
+		_ = tx.Rollback(context.Background())
+		return nil, err
+	}
+	lock := "for share"
+	if write {
+		lock = "for update"
+	}
+	rows, err := tx.Query(ctx, `select id from auth_sessions where user_id=(select user_id from auth_sessions where id=$1 and expires_at>now()) order by id `+lock, id)
+	found := false
+	if err == nil {
+		ids, collectErr := pgx.CollectRows(rows, pgx.RowTo[string])
+		err = collectErr
+		for _, candidate := range ids {
+			if candidate == id {
+				found = true
+			}
+		}
+		if err == nil && !found {
+			err = pgx.ErrNoRows
+		}
+	}
+	if err != nil {
+		_ = tx.Rollback(context.Background())
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.NewUnauthorizedError("The session is invalid or expired.")
+		}
+		return nil, err
+	}
+	return func() { _ = tx.Rollback(context.Background()) }, nil
+}
+
+func (r *SessionRepository) Update(ctx context.Context, session domain.Session) error {
+	result, err := r.pool.Exec(ctx, `update auth_sessions set token_envelope=$2, updated_at=$3 where id=$1`, session.ID, session.TokenEnvelope, session.UpdatedAt)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return domain.NewUnauthorizedError("The session is invalid or expired.")
+	}
+	return nil
 }
 
 func (r *SessionRepository) Get(ctx context.Context, id string) (domain.Session, error) {

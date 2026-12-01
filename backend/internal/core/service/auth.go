@@ -212,10 +212,18 @@ func (s *Auth) createSession(ctx context.Context, user domain.User, tokens domai
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	if err := s.sessions.Save(ctx, session); err != nil {
+	save := s.sessions.Save
+	if s.credentials != nil {
+		save = s.sessions.SaveLocal
+	}
+	if err := save(ctx, session); err != nil {
 		return "", err
 	}
 	return sessionToken, nil
+}
+
+func (s *Auth) HoldSession(ctx context.Context, token string, write bool) (func(), error) {
+	return s.sessions.Hold(ctx, hashToken(token), write)
 }
 
 func (s *Auth) Authenticate(ctx context.Context, sessionToken string) (domain.User, error) {
@@ -234,6 +242,7 @@ func (s *Auth) Authenticate(ctx context.Context, sessionToken string) (domain.Us
 		_ = s.sessions.Delete(ctx, session.ID)
 		return domain.User{}, domain.NewUnauthorizedError("The session is invalid or expired.")
 	}
+	session.User.SessionID = session.ID
 	if session.TokenEnvelope == "" {
 		return session.User, nil
 	}
@@ -255,7 +264,7 @@ func (s *Auth) Authenticate(ctx context.Context, sessionToken string) (domain.Us
 		return domain.User{}, err
 	}
 	session.UpdatedAt = s.now().UTC()
-	if err := s.sessions.Save(ctx, session); err != nil {
+	if err := s.sessions.Update(ctx, session); err != nil {
 		return domain.User{}, err
 	}
 	return session.User, nil

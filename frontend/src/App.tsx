@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { onAccountDeleted } from "./lib/accountDeletion";
 import { LoginPage } from "./components/LoginPage";
-import { APIError, getAuthConfig, getCurrentUser, logout, registerUnauthorizedHandler } from "./lib/api";
+import {
+  APIError,
+  getAuthConfig,
+  getCurrentUser,
+  logout,
+  registerUnauthorizedHandler,
+} from "./lib/api";
 import { NotesPage } from "./pages/NotesPage";
 import type { AuthConfig, AuthUser } from "./types/auth";
 
@@ -17,6 +24,10 @@ export default function App() {
   }, []);
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [accountDeleted, setAccountDeleted] = useState(false);
+  const lastAccount = useRef<string | null>(null);
+  if (user) lastAccount.current = user.id;
+  const accountId = user?.id ?? lastAccount.current;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => initialTheme());
@@ -51,6 +62,14 @@ export default function App() {
 
   useEffect(() => registerUnauthorizedHandler(() => setUser(null)), []);
 
+  useEffect(() => {
+    if (!accountId) return;
+    return onAccountDeleted(accountId, () => {
+      setUser(null);
+      setAccountDeleted(true);
+    });
+  }, [accountId]);
+
   if (loading) {
     return <div className="auth-loading" aria-label="Loading" />;
   }
@@ -76,6 +95,24 @@ export default function App() {
     );
   }
 
+  if (accountDeleted) {
+    return (
+      <div className="auth-unavailable" role="status">
+        <strong>Your Paper data has been deleted.</strong>
+        <p>
+          {config.provider === "oidc"
+            ? "Your SSO account and access to other applications are unchanged. Signing in again opens an empty Paper workspace."
+            : config.provider === "dev"
+              ? "Your configured identity remains available with an empty workspace."
+              : "Your local account and its data have been removed."}
+        </p>
+        <button type="button" onClick={() => setAccountDeleted(false)}>
+          Back to sign in
+        </button>
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <LoginPage
@@ -91,7 +128,9 @@ export default function App() {
 
   return (
     <NotesPage
+      key={user.id}
       user={user}
+      authProvider={config.provider}
       aiEnabled={config.aiEnabled}
       onLogout={async () => {
         const result = await logout();

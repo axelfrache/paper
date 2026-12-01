@@ -1,6 +1,13 @@
 import { useBackLayer } from "../lib/useBackLayer";
 import { InstallPaper } from "./InstallPaper";
-import { LogOut, Pencil, ShieldCheck, Trash2, UserRound, X } from "lucide-react";
+import {
+  LogOut,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-react";
 import { useRef, useState } from "react";
 import {
   APIError,
@@ -9,25 +16,40 @@ import {
   updateDisplayName,
   uploadAvatar,
 } from "../lib/api";
-import { clearThreads } from "../lib/chatStorage";
+import { notifyAccountDeleted } from "../lib/accountDeletion";
 import type { AuthUser } from "../types/auth";
 
 type AccountMenuProps = {
   user: AuthUser;
+  provider?: "local" | "oidc" | "dev";
   onLogout: () => Promise<void>;
 };
 
-export function AccountMenu({ user, onLogout }: AccountMenuProps) {
+export function AccountMenu({
+  user,
+  provider = "local",
+  onLogout,
+}: AccountMenuProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [account, setAccount] = useState<AuthUser>(user);
   const [nameDraft, setNameDraft] = useState(user.name);
   const [busy, setBusy] = useState(false);
-  useBackLayer(open, () => { if (busy) return false; dialogRef.current?.close(); setOpen(false); });
+  useBackLayer(open, () => {
+    if (busy) return false;
+    dialogRef.current?.close();
+    setOpen(false);
+  });
   const [error, setError] = useState<string>("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState("");
+  const deleteLabel =
+    provider === "oidc"
+      ? "Delete my Paper data"
+      : provider === "dev"
+        ? "Reset my data"
+        : "Delete account";
   const deletePhrase = account.email || "DELETE";
   const label = account.name || account.email || "Account";
 
@@ -52,11 +74,12 @@ export function AccountMenu({ user, onLogout }: AccountMenuProps) {
     setError("");
     try {
       await deleteAccount();
-      clearThreads(account.id);
-      window.location.assign("/");
+      notifyAccountDeleted(account.id);
     } catch (caught) {
       setError(
-        caught instanceof APIError ? caught.message : "Could not delete the account.",
+        caught instanceof APIError
+          ? caught.message
+          : "Could not delete the account.",
       );
       setBusy(false);
     }
@@ -74,7 +97,10 @@ export function AccountMenu({ user, onLogout }: AccountMenuProps) {
       <button
         className="account-trigger"
         type="button"
-        onClick={() => { setOpen(true); dialogRef.current?.showModal(); }}
+        onClick={() => {
+          setOpen(true);
+          dialogRef.current?.showModal();
+        }}
       >
         {account.avatarUrl ? (
           <img className="account-avatar" src={account.avatarUrl} alt="" />
@@ -177,11 +203,23 @@ export function AccountMenu({ user, onLogout }: AccountMenuProps) {
           {error ? <div className="account-error">{error}</div> : null}
         </section>
         <InstallPaper />
-        <section className="account-danger" aria-labelledby="account-danger-title">
+        <section
+          className="account-danger"
+          aria-labelledby="account-danger-title"
+        >
           <strong id="account-danger-title">Danger zone</strong>
           <span>
-            Deleting your account permanently removes all your notes, folders,
-            images and profile. This cannot be undone.
+            This permanently removes your notes, folders, images and Paper
+            profile. This cannot be undone.
+            {provider === "oidc" &&
+              " Your SSO account and access to other applications remain active. Signing in again opens an empty workspace."}
+            {provider === "dev" &&
+              " Your identity is defined by this installation and remains available."}
+            {provider === "local" &&
+              " Your login credentials will also be deleted."}
+            {provider === "local" &&
+              account.isAdmin &&
+              " If this account is configured as the bootstrap administrator, it will be recreated at the next server startup, without its former data."}
           </span>
           {confirmingDelete ? (
             <>
@@ -225,7 +263,7 @@ export function AccountMenu({ user, onLogout }: AccountMenuProps) {
                 disabled={busy}
                 onClick={() => setConfirmingDelete(true)}
               >
-                <Trash2 size={14} /> Delete account
+                <Trash2 size={14} /> {deleteLabel}
               </button>
             </div>
           )}

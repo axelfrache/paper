@@ -79,6 +79,7 @@ type AuthService interface {
 	CompleteLogin(ctx context.Context, stateToken, state, code string) (domain.LoginResult, error)
 	LoginWithPassword(ctx context.Context, email, password, returnTo string) (domain.LoginResult, error)
 	RegisterWithPassword(ctx context.Context, email, name, password, returnTo string) (domain.LoginResult, error)
+	HoldSession(ctx context.Context, sessionToken string, write bool) (func(), error)
 	Authenticate(ctx context.Context, sessionToken string) (domain.User, error)
 	Logout(ctx context.Context, sessionToken string) (string, error)
 }
@@ -115,11 +116,14 @@ type UserProfileRepository interface {
 	Get(ctx context.Context, userID string) (domain.UserProfile, error)
 	Upsert(ctx context.Context, profile domain.UserProfile) error
 	// DeleteAccount removes every row owned by the user and returns the storage keys left to delete.
-	DeleteAccount(ctx context.Context, userID string) ([]string, error)
+	DeleteAccount(ctx context.Context, userID, sessionID string) ([]string, error)
 }
 
 type SessionRepository interface {
 	Save(ctx context.Context, session domain.Session) error
+	SaveLocal(ctx context.Context, session domain.Session) error
+	Update(ctx context.Context, session domain.Session) error
+	Hold(ctx context.Context, id string, write bool) (func(), error)
 	Get(ctx context.Context, id string) (domain.Session, error)
 	Delete(ctx context.Context, id string) error
 }

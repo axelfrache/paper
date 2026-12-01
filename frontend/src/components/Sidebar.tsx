@@ -21,6 +21,7 @@ type SidebarProps = {
   onNew: () => void;
   onToggleCollapse: () => void;
   user: AuthUser;
+  authProvider: "local" | "oidc" | "dev";
   onLogout: () => Promise<void>;
   onResizeStart: (event: PointerEvent<HTMLDivElement>) => void;
   onResizeBy: (delta: number) => void;
@@ -34,7 +35,7 @@ const viewDefs: Array<{ key: ViewKey; label: string; icon: LucideIcon }> = [
   { key: "graph", label: "Graph", icon: Network },
 ];
 
-export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, hidden, onViewChange, onToggleTag, onNew, onToggleCollapse, user, onLogout, onResizeStart, onResizeBy }: SidebarProps) {
+export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, hidden, onViewChange, onToggleTag, onNew, onToggleCollapse, user, authProvider, onLogout, onResizeStart, onResizeBy }: SidebarProps) {
   const tagCounts = tagCountsFor(notes);
 
   return (
@@ -94,7 +95,7 @@ export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, 
       </div>
 
       <ShortcutsHelp />
-      <AccountMenu user={user} onLogout={onLogout} />
+      <AccountMenu user={user} provider={authProvider} onLogout={onLogout} />
       <div
         className="column-resize-handle"
         role="separator"
