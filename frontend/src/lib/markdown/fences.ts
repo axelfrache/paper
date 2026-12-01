@@ -2,7 +2,7 @@
 export function codeLines(lines: string[]): Array<"fence" | "code" | null> {
   let fence: { character: string; length: number } | null = null;
   return lines.map((line) => {
-    const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    const match = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/.exec(line);
     if (fence) {
       if (
         match &&

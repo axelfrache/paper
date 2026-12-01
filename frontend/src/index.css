@@ -3107,6 +3107,28 @@ span.account-avatar-lg {
   padding: 0;
 }
 
+.markdown-table {
+  overflow-x: auto;
+  margin: 0 0 12px;
+}
+
+.markdown-table table {
+  border-collapse: collapse;
+}
+
+.markdown-table th,
+.markdown-table td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown-table th {
+  background: var(--code);
+  font-weight: 640;
+}
+
 .markdown-view blockquote {
   margin: 0 0 12px;
   border-left: 2px solid var(--line-quote);
@@ -4293,6 +4315,26 @@ span.account-avatar-lg {
   background: var(--code);
   padding: 0 10px;
   white-space: pre-wrap;
+}
+.markdown-editor-table-row {
+  display: grid;
+  border-bottom: 1px solid var(--line);
+}
+.markdown-editor-table-row.is-header {
+  font-weight: 640;
+}
+.markdown-editor-table-cell {
+  min-width: 0;
+  padding: 4px 10px 4px 0;
+}
+.markdown-editor-table-separator {
+  min-height: 1.75em;
+}
+/* Collapsed until the caret reaches it; the header row's border stands in for it. */
+.markdown-editor-table-separator:not(.is-active) {
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
 }
 .mermaid-preview {
   display: block;

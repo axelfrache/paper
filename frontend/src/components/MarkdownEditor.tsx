@@ -45,7 +45,7 @@ import {
   textAligns,
 } from "../lib/markdown/align";
 import type { TextAlign } from "../lib/markdown/align";
-import { hiddenPrefixLength, renderEditableLine, renderEditableMarkdown } from "../lib/markdown/editorRender";
+import { editorContexts, hiddenPrefixLength, renderEditableMarkdown, renderEditorLine } from "../lib/markdown/editorRender";
 import {
   insertLineBeforeResource,
   isDiagramLine,
@@ -2342,7 +2342,7 @@ function ProjectedMarkdownEditor({
 }
 
 const renderedEditors = new WeakMap<HTMLDivElement, {
-  value: string; lines: string[]; contexts: ReturnType<typeof codeLines>;
+  value: string; lines: string[]; context: ReturnType<typeof editorContexts>;
   activeLine: number; selectedResourceLine: number;
 }>();
 
@@ -2355,10 +2355,10 @@ function renderMarkdown(el: HTMLDivElement | null, value: string, activeLine: nu
   // Input and composition still reconcile the full DOM, including native edits.
   if (navigationOnly && previous?.value === value) {
     for (const index of new Set([previous.activeLine, activeLine, previous.selectedResourceLine, selectedResourceLine])) {
-      if (index < 0 || previous.contexts[index]) continue;
+      if (index < 0) continue;
       const current = el.children[index];
       if (!current) continue;
-      const html = renderEditableLine(previous.lines[index] ?? "", index === activeLine, index, index === selectedResourceLine, noteIndex);
+      const html = renderEditorLine(previous.lines, index, previous.context, activeLine, selectedResourceLine, noteIndex);
       const template = document.createElement("div");
       template.innerHTML = html;
       const next = template.firstElementChild!;
@@ -2376,7 +2376,7 @@ function renderMarkdown(el: HTMLDivElement | null, value: string, activeLine: nu
     return;
   }
   const lines = value.split("\n");
-  renderedEditors.set(el, { value, lines, contexts: codeLines(lines), activeLine, selectedResourceLine });
+  renderedEditors.set(el, { value, lines, context: editorContexts(lines), activeLine, selectedResourceLine });
   const html = renderEditableMarkdown(value, activeLine, selectedResourceLine, noteIndex);
   if (el.innerHTML === html) {
     syncMermaidPreviews(el);
