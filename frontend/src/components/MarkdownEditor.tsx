@@ -27,6 +27,7 @@ import {
   deleteRange,
   focusCaret,
   fullTextRange,
+  indentListLines,
   insertLineBreak,
   insertText,
   isCollapsedRange,
@@ -925,6 +926,18 @@ function ProjectedMarkdownEditor({
       const next = applyPerLine(value, range, (source, lineRange) => toggleSelection(source, lineRange, mark));
       setSelectionToolbar(null);
       setSource(next.value, next.caret);
+      return;
+    }
+
+    if (event.key === "Tab" && !meta && !event.altKey) {
+      const range = selectionRange ?? { start: caret, end: caret };
+      // Shift+Tab outside a list stays the browser's, so keyboard users can still leave the editor.
+      const next = indentListLines(value, range, event.shiftKey ? -1 : 1) ?? (event.shiftKey ? null : insertText(value, range, "    "));
+      if (next) {
+        event.preventDefault();
+        setSelectionToolbar(null);
+        setSource(next.value, next.caret);
+      }
       return;
     }
 

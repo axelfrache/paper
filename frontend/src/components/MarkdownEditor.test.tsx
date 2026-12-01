@@ -2086,3 +2086,31 @@ it("reuses an in-flight Mermaid preview across external line shifts and rerender
   await vi.waitFor(() => expect(mermaid.render).toHaveBeenCalledTimes(calls + 1));
   expect(editorFrom(host).querySelector("[data-mermaid]")?.getAttribute("data-mermaid")).toContain("A --> C");
 });
+
+describe("List nesting", () => {
+  const press = (editor: Element, key: string, shiftKey = false) =>
+    act(() => editor.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true })));
+  it("nests a list item with Tab, un-nests with Shift+Tab, and keeps the editor's caret", () => {
+    const host = mount("- a\n- b");
+    const editor = editorFrom(host);
+    act(() => { editor.focus(); placeCaret(editor, { line: 1, col: 3 }); });
+    press(editor, "Tab");
+    expect(valueFrom(host)).toBe("- a\n  - b");
+    expect(editor.querySelector<HTMLElement>('[data-line="1"]')?.style.marginLeft).toBe("1.5em");
+    expect(getSelectionRange(editor)?.end).toEqual({ line: 1, col: 5 });
+    press(editor, "Tab", true);
+    expect(valueFrom(host)).toBe("- a\n- b");
+  });
+  it("inserts spaces with Tab outside lists and leaves Shift+Tab to the browser", () => {
+    const host = mount("plain");
+    const editor = editorFrom(host);
+    act(() => { editor.focus(); placeCaret(editor, { line: 0, col: 2 }); });
+    press(editor, "Tab");
+    expect(valueFrom(host)).toBe("pl    ain");
+    expect(getSelectionRange(editor)?.end).toEqual({ line: 0, col: 6 });
+    const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    act(() => editor.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(false);
+    expect(valueFrom(host)).toBe("pl    ain");
+  });
+});

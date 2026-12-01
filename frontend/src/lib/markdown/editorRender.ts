@@ -87,11 +87,11 @@ export function hiddenPrefixLength(rawLine: string) {
   if (match) {
     return match[0].length;
   }
-  match = /^-\s\[[ xX]\]\s+/.exec(raw);
+  match = /^\s*-\s\[[ xX]\]\s+/.exec(raw);
   if (match) {
     return match[0].length;
   }
-  match = /^(?:[-*]|\d+[.)])\s+/.exec(raw);
+  match = /^\s*(?:[-*]|\d+[.)])\s+/.exec(raw);
   if (match) {
     return match[0].length;
   }
@@ -129,11 +129,12 @@ export function renderEditableLine(rawLine: string, active: boolean, index: numb
     return `<div data-line="${index}" style="${base}font-size:${sizes[level - 1]};font-weight:640;letter-spacing:0;line-height:1.45;margin:${margin};">${syntaxMark(match[1] + match[2])}${inlineMarkdown(match[3], active, noteIndex)}${alignMark}</div>`;
   }
 
-  match = /^(-\s\[([ xX])\])(\s+)(.*)$/.exec(raw);
+  match = /^(\s*)(-\s\[([ xX])\])(\s+)(.*)$/.exec(raw);
   if (match) {
-    const done = match[2].toLowerCase() === "x";
-    const check = `${deco(`<button type="button" role="checkbox" aria-checked="${done}" aria-label="Toggle task" contenteditable="false" data-check="${index}" style="cursor:pointer;font-size:13px;margin-right:8px;color:${done ? "var(--accent)" : "var(--muted)"};">${done ? "☑" : "☐"}</button>`)}${syntaxMark(match[1] + match[3])}`;
-    return `<div data-line="${index}" style="${base}display:flex;align-items:baseline;">${check}<span style="flex:1;min-width:0;${done ? "color:var(--muted);text-decoration:line-through;" : ""}">${inlineMarkdown(match[4], active, noteIndex)}</span>${alignMark}</div>`;
+    const [, indent, mark, state, space, text] = match;
+    const done = state.toLowerCase() === "x";
+    const check = `${indent && syntaxMark(indent)}${deco(`<button type="button" role="checkbox" aria-checked="${done}" aria-label="Toggle task" contenteditable="false" data-check="${index}" style="cursor:pointer;font-size:13px;margin-right:8px;color:${done ? "var(--accent)" : "var(--muted)"};">${done ? "☑" : "☐"}</button>`)}${syntaxMark(mark + space)}`;
+    return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;">${check}<span style="flex:1;min-width:0;${done ? "color:var(--muted);text-decoration:line-through;" : ""}">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
   }
 
   if (isDivider(raw)) {
@@ -141,15 +142,17 @@ export function renderEditableLine(rawLine: string, active: boolean, index: numb
     return `<div data-line="${index}" class="markdown-editor-divider" style="${base}display:flex;align-items:center;gap:10px;">${dividerMark(raw)}<span data-deco="1" class="markdown-editor-divider-rule"></span></div>`;
   }
 
-  match = /^(\d+[.)])(\s+)(.*)$/.exec(raw);
+  match = /^(\s*)(\d+[.)])(\s+)(.*)$/.exec(raw);
   if (match) {
-    return `<div data-line="${index}" style="${base}display:flex;align-items:baseline;gap:8px;">${deco(escapeHtml(match[1]))}${syntaxMark(match[1] + match[2])}<span style="flex:1;min-width:0;">${inlineMarkdown(match[3], active, noteIndex)}</span>${alignMark}</div>`;
+    const [, indent, mark, space, text] = match;
+    return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;gap:8px;">${indent && syntaxMark(indent)}${deco(escapeHtml(mark))}${syntaxMark(mark + space)}<span style="flex:1;min-width:0;">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
   }
 
-  match = /^(-|\*)(\s+)(.*)$/.exec(raw);
+  match = /^(\s*)(-|\*)(\s+)(.*)$/.exec(raw);
   if (match) {
-    const bullet = `${deco('<span style="margin-right:8px;">•</span>')}${syntaxMark(match[1] + match[2])}`;
-    return `<div data-line="${index}" style="${base}display:flex;align-items:baseline;padding-left:2px;">${bullet}<span style="flex:1;min-width:0;">${inlineMarkdown(match[3], active, noteIndex)}</span>${alignMark}</div>`;
+    const [, indent, mark, space, text] = match;
+    const bullet = `${indent && syntaxMark(indent)}${deco(`<span style="margin-right:8px;">${indent ? "◦" : "•"}</span>`)}${syntaxMark(mark + space)}`;
+    return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;padding-left:2px;">${bullet}<span style="flex:1;min-width:0;">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
   }
 
   match = /^(>)(\s+)(.*)$/.exec(raw);
@@ -287,6 +290,12 @@ function inlineNode(node: MarkdownInline, active: boolean, noteIndex: Map<string
 
 function imageMarker(node: Extract<MarkdownInline, { type: "image" }>) {
   return `![${node.alt}](${node.source})${node.width ? `{width=${node.width}}` : ""}`;
+}
+
+/** Two source spaces (or a tab) per nesting level. */
+function listIndent(indent: string) {
+  const level = Math.floor(indent.replace(/\t/g, "  ").length / 2);
+  return level ? `margin-left:${level * 1.5}em;` : "";
 }
 
 function syntaxMark(mark: string, active = false, side: "open" | "close" = "open") {
