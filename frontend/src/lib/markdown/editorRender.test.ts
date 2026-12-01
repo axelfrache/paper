@@ -330,3 +330,14 @@ describe("pasted fences and tables", () => {
     expect(readSource(render(renderEditableMarkdown(source, 2)))).toBe(source);
   });
 });
+
+it("colors code lines in the editor without changing their source", () => {
+  const source = "```js\nconst a = f(1); // c\n```\n```\nconst plain = 1;\n```";
+  const host = render(renderEditableMarkdown(source, -1));
+  const line = host.querySelector('[data-line="1"]')!;
+  expect([...line.querySelectorAll("span")].map((span) => `${span.className}:${span.textContent}`)).toEqual([
+    "code-keyword:const", "code-function:f", "code-number:1", "code-comment:// c",
+  ]);
+  expect(host.querySelector('[data-line="4"] span')).toBeNull();
+  expect(readSource(host)).toBe(source);
+});

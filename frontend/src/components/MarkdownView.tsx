@@ -1,6 +1,8 @@
 import { readAlign } from "../lib/markdown/align";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { Fragment } from "react";
 import type { ReactNode } from "react";
+import { highlightLines } from "../lib/markdown/highlight";
 import { diagramToSvgMarkup } from "../lib/diagram";
 import { parseBlocks, parseInline } from "../lib/markdown/render";
 import type { MarkdownBlock, MarkdownInline } from "../lib/markdown/render";
@@ -44,7 +46,14 @@ function renderBlock(block: MarkdownBlock, index: number) {
   if (block.type === "code") {
     return (
       <pre key={index}>
-        <code>{block.text}</code>
+        <code>
+          {highlightLines(block.text.split("\n"), block.language ?? "").map((tokens, line) => (
+            <Fragment key={line}>
+              {line > 0 ? "\n" : null}
+              {tokens.map((token, tokenIndex) => (token.kind ? <span key={tokenIndex} className={`code-${token.kind}`}>{token.text}</span> : token.text))}
+            </Fragment>
+          ))}
+        </code>
       </pre>
     );
   }

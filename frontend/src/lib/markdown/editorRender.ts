@@ -1,4 +1,6 @@
-import { codeLines } from "./fences";
+import { codeLines, fencedBlocks } from "./fences";
+import { highlightLines } from "./highlight";
+import type { CodeToken } from "./highlight";
 import { parseMermaidMarker } from "./mermaid";
 import { diagramToSvgMarkup, parseDiagramMarker } from "../diagram";
 import { parseInline } from "./inline";
@@ -15,7 +17,12 @@ const emptyNoteIndex = new Map<string, string>();
 
 export function editorContexts(lines: string[]) {
   const code = codeLines(lines);
-  return { code, tables: tableLines(lines, code) };
+  const highlighted = new Map<number, CodeToken[]>();
+  for (const block of fencedBlocks(lines, code)) {
+    const body = lines.slice(block.start + 1, block.closed ? block.end : block.end + 1);
+    highlightLines(body, block.language).forEach((tokens, offset) => highlighted.set(block.start + 1 + offset, tokens));
+  }
+  return { code, tables: tableLines(lines, code), highlighted };
 }
 
 export function renderEditableMarkdown(value: string, activeLine: number, selectedResourceLine = -1, noteIndex: Map<string, string> = emptyNoteIndex) {
@@ -46,7 +53,9 @@ export function renderEditorLine(
     return `<div data-line="${index}" class="markdown-editor-code markdown-editor-code-fence" style="min-height:1.75em;">${content}${active && line ? "" : "<br />"}</div>`;
   }
   if (code) {
-    return `<div data-line="${index}" class="markdown-editor-code" style="min-height:1.75em;">${escapeHtml(line) || "<br />"}</div>`;
+    const tokens = context.highlighted.get(index) ?? [{ text: line }];
+    const html = tokens.map((token) => (token.kind ? `<span class="code-${token.kind}">${escapeHtml(token.text)}</span>` : escapeHtml(token.text))).join("");
+    return `<div data-line="${index}" class="markdown-editor-code" style="min-height:1.75em;">${html || "<br />"}</div>`;
   }
   const table = context.tables[index];
   if (table) return renderTableLine(line, index, table, active, noteIndex);
