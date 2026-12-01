@@ -148,9 +148,11 @@ describe("Graph navigation", () => {
         }),
       ),
     );
-    expect(camera().k).toBeCloseTo(1.1);
-    expect(camera().x).toBeCloseTo(-10);
-    expect(camera().y).toBeCloseTo(-8);
+    // d3-zoom scales by 2^(-deltaY * 0.002), proportional to the scroll.
+    const k = 2 ** 0.2;
+    expect(camera().k).toBeCloseTo(k);
+    expect(camera().x).toBeCloseTo(100 - 100 * k);
+    expect(camera().y).toBeCloseTo(80 - 80 * k);
   });
   it("fits node labels with a margin, independently of reset zoom", () => {
     mount();
@@ -242,6 +244,40 @@ function pointer(
     button,
   });
   Object.defineProperty(event, "pointerId", { value: id });
+  act(() => target.dispatchEvent(event));
+}
+function mouse(target: EventTarget, type: string, x: number, y: number) {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: x,
+    clientY: y,
+  });
+  // d3-zoom listens for the rest of a mouse gesture on event.view.
+  Object.defineProperty(event, "view", { value: window });
+  act(() => target.dispatchEvent(event));
+}
+type TouchPoint = [id: number, x: number, y: number];
+function touch(
+  target: Element,
+  type: string,
+  changed: TouchPoint[],
+  others: TouchPoint[] = [],
+) {
+  const list = (points: TouchPoint[]) =>
+    points.map(([identifier, clientX, clientY]) => ({
+      identifier,
+      clientX,
+      clientY,
+    }));
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    changedTouches: { value: list(changed) },
+    touches: {
+      value: list(type === "touchend" ? others : [...others, ...changed]),
+    },
+    view: { value: window },
+  });
   act(() => target.dispatchEvent(event));
 }
 function key(target: Element, value: string) {
@@ -386,30 +422,68 @@ describe("Reliable graph interactions", () => {
   });
   it("pinches around the midpoint then lets the remaining finger pan without opening a note", () => {
     const svg = mount();
-    const node = host.querySelector(".graph-node")!;
-    pointer(node, "pointerdown", 1, 100, 100);
-    pointer(svg, "pointerdown", 2, 200, 100);
-    pointer(svg, "pointermove", 2, 300, 100);
+    touch(svg, "touchstart", [[1, 100, 100]]);
+    touch(svg, "touchstart", [[2, 200, 100]], [[1, 100, 100]]);
+    touch(svg, "touchmove", [[2, 300, 100]], [[1, 100, 100]]);
     expect(camera()).toEqual({ x: -100, y: -100, k: 2 });
-    expect(simulation().nodes()[0].fx).toBeNull();
-    pointer(svg, "pointerup", 2, 300, 100);
-    pointer(svg, "pointermove", 1, 110, 120);
+    touch(svg, "touchend", [[2, 300, 100]], [[1, 100, 100]]);
+    touch(svg, "touchmove", [[1, 110, 120]]);
     expect(camera()).toEqual({ x: -90, y: -80, k: 2 });
-    pointer(svg, "pointerup", 1, 110, 120);
+    touch(svg, "touchend", [[1, 110, 120]]);
     expect(onSelect).not.toHaveBeenCalled();
   });
-  it.each(["pointercancel", "lostpointercapture"])(
-    "stops moving after %s",
-    (type) => {
-      const svg = mount();
-      pointer(svg, "pointerdown", 1, 100, 100);
-      pointer(svg, "pointermove", 1, 120, 130);
-      const before = camera();
-      pointer(svg, type, 1, 120, 130);
-      pointer(svg, "pointermove", 1, 220, 230);
-      expect(camera()).toEqual(before);
-    },
-  );
+  it("pans the background with the mouse and stops on release", async () => {
+    const svg = mount();
+    mouse(svg, "mousedown", 100, 100);
+    mouse(window, "mousemove", 120, 130);
+    expect(camera()).toEqual({ x: 20, y: 30, k: 1 });
+    mouse(window, "mouseup", 120, 130);
+    mouse(window, "mousemove", 220, 230);
+    expect(camera()).toEqual({ x: 20, y: 30, k: 1 });
+    // d3-zoom swallows the click right after a drag until a 0ms timer runs.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  it("leaves node presses to the node drag instead of panning", () => {
+    const svg = mount();
+    mouse(host.querySelector(".graph-node")!, "mousedown", 100, 100);
+    mouse(window, "mousemove", 160, 160);
+    expect(camera()).toEqual({ x: 0, y: 0, k: 1 });
+    mouse(window, "mouseup", 160, 160);
+    expect(svg).toBeTruthy();
+  });
+  it("draws dense link sets on a canvas instead of SVG lines", () => {
+    const titles = Array.from({ length: 60 }, (_, index) => `N${index}`);
+    const dense = titles.map((title, index) => ({
+      ...notes[0],
+      id: `n${index}`,
+      title,
+      content: titles
+        .filter((other) => other !== title)
+        .map((other) => `[[${other}]]`)
+        .join(" "),
+    }));
+    let segments = 0;
+    const context = {
+      setTransform() {},
+      clearRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {
+        segments += 1;
+      },
+      stroke() {},
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      context as never,
+    );
+    mount(dense, "n0");
+    expect(host.querySelectorAll(".graph-edge")).toHaveLength(0);
+    expect(host.querySelector("canvas.graph-edge-canvas")).not.toBeNull();
+    segments = 0;
+    const sim = simulation();
+    act(() => sim.on("tick")?.call(sim));
+    expect(segments).toBe((60 * 59) / 2);
+  });
   it("releases a dragged node on blur and on unmount", () => {
     const svg = mount();
     const sim = simulation();

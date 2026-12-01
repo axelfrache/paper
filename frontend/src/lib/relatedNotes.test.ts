@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildRelatedNotes, relatedReason } from "./relatedNotes";
+import {
+  buildRelatedNotes,
+  relatedReason,
+  similarityEdges,
+} from "./relatedNotes";
 import type { Note } from "../types/note";
 
 function note(id: string, fields: Partial<Note> = {}): Note {
@@ -137,5 +141,40 @@ describe("Related notes", () => {
     ).toEqual([]);
     expect(buildRelatedNotes([a, ...fillers], [])).toEqual([]);
     expect(buildRelatedNotes([], [])).toEqual([]);
+  });
+});
+
+describe("Similarity edges", () => {
+  const make = (
+    id: string,
+    title: string,
+    content: string,
+    tags: string[] = [],
+  ) =>
+    ({
+      id,
+      title,
+      content,
+      tags,
+      favorite: false,
+      createdAt: "",
+      updatedAt: "",
+    }) as Note;
+  it("links each note to its closest wording neighbours only", () => {
+    const edges = similarityEdges(
+      [
+        make("a", "Scales", "domain range scalelinear invert pixels"),
+        make("b", "Axes", "domain range scalelinear ticks pixels"),
+        make("c", "Soup", "carrots onions simmer broth pepper"),
+        make("d", "Stew", "carrots onions simmer beef pepper"),
+        make("e", "Lonely", "nothing shared whatsoever"),
+      ],
+      1,
+    );
+    expect(edges.map((edge) => [edge.source, edge.target]).sort()).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+    expect(edges.every((edge) => edge.score > 0 && edge.score <= 1)).toBe(true);
   });
 });

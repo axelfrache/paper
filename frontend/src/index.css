@@ -5925,3 +5925,55 @@ span.account-avatar-lg {
 .assistant-history-delete:focus-visible {
   opacity: 1;
 }
+
+/* d3 graph overlays */
+.graph-hull { fill-opacity: .07; stroke-opacity: .28; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.graph-time-axis line { stroke: var(--line-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.graph-time-axis text { fill: var(--muted); pointer-events: none; user-select: none; }
+.graph-control[aria-pressed="true"] { background: var(--selection); color: var(--accent); }
+.timeline-brush { flex: none; padding: 6px 11px 4px; border-top: 1px solid var(--line-soft); font-size: 11px; color: var(--muted); }
+.timeline-brush-status { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+.timeline-brush-status span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timeline-brush-status button { border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.timeline-brush svg { display: block; width: 100%; }
+.timeline-bars rect { fill: var(--accent); opacity: .45; }
+.timeline-axis text { fill: var(--muted); font-size: 10px; }
+.timeline-brush .selection { fill: var(--accent); fill-opacity: .14; stroke: var(--accent); stroke-opacity: .6; }
+
+/* Local graph under the note */
+.local-graph { margin: 32px 0 8px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.local-graph h3, .insight-card h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); }
+.local-graph h3 span, .insight-card h3 span { font-weight: 400; color: var(--muted); }
+.local-graph svg { display: block; width: 100%; height: 200px; }
+.local-graph line { stroke: var(--line-strong); stroke-width: 1; }
+.local-graph-node circle { fill: var(--muted); stroke: var(--panel); stroke-width: 2; }
+.local-graph-node.depth-0 circle { fill: var(--accent); }
+.local-graph-node.depth-2 { opacity: .6; }
+.local-graph-node[role="button"] { cursor: pointer; }
+.local-graph-node[role="button"]:hover circle, .local-graph-node:focus-visible circle { fill: var(--accent); }
+.local-graph-node:focus { outline: none; }
+.local-graph-node text { font-size: 10px; fill: var(--muted-strong); pointer-events: none; }
+
+/* Insights view */
+.insights-view { overflow: hidden; }
+.insights-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 11px 24px; }
+.insights-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0 0 16px; }
+.insights-stats div { padding: 8px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--surface); }
+.insights-stats dt { font-size: 11px; color: var(--muted); }
+.insights-stats dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.insight-card { margin-bottom: 22px; overflow: hidden; }
+.insight-card svg { display: block; max-width: 100%; }
+.insight-empty { margin: 0; font-size: 12px; color: var(--muted); }
+.insight-axis { font-size: 9px; fill: var(--muted); }
+.heat-cell { fill: var(--line-soft); }
+.heat-cell.is-active { fill: var(--accent); }
+.treemap-folder { fill: none; stroke-opacity: .5; }
+.treemap-folder-label { font-size: 11px; font-weight: 600; fill: var(--muted-strong); }
+.treemap-note { cursor: pointer; }
+.treemap-note rect { fill-opacity: .55; }
+.treemap-note:hover rect, .treemap-note:focus-visible rect { fill-opacity: .85; }
+.treemap-note:focus { outline: none; }
+.treemap-note text { font-size: 10px; fill: var(--text); pointer-events: none; }
+.chord-label { font-size: 10px; fill: var(--muted-strong); }
+.graph-edge-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.graph-edge-canvas + .graph-canvas { position: relative; }

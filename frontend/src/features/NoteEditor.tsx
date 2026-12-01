@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { MarkdownEditor } from "../components/MarkdownEditor";
+import { LocalGraph } from "../components/LocalGraph";
 import { BotAvatar } from "../components/BotAvatar";
 import {
   replaceDiagramMarkerAtLine,
@@ -378,6 +379,9 @@ export function NoteEditor({
             diagramDescribeRequest={diagramDescribeRequest}
             placeholder="Start writing... press / to insert a block"
           />
+          {onOpenNote ? (
+            <LocalGraph notes={notes} noteId={note.id} onOpenNote={onOpenNote} />
+          ) : null}
         </div>
       </div>
 

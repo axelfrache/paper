@@ -8,6 +8,7 @@ import { AlignLeft, ListTodo, MessageCircleQuestion, Plus, Star } from "lucide-r
 import { CommandPalette, type PaletteAction, type PaletteMode } from "../components/CommandPalette";
 import { NotesColumn } from "../components/NotesColumn";
 import { GraphView } from "../components/GraphView";
+import { InsightsView } from "../components/InsightsView";
 import { Sidebar, type ViewKey } from "../components/Sidebar";
 import { FolderNav } from "../components/FolderNav";
 import { FolderDialog, folderColors, type FolderDialogState } from "../components/FolderDialog";
@@ -998,6 +999,19 @@ export function NotesPage({
           onResizeStart={(event) => startColumnResize("notes", event)}
           onResizeBy={(delta) => setColumnWidth("notes", notesWidth + delta)}
         />
+      ) : view === "insights" ? (
+        <InsightsView
+          sidebarHidden={sidebarHidden}
+          onToggleSidebar={() => {
+            setNavPinned(true);
+            setSidebarHidden(false);
+          }}
+          notes={notes}
+          folders={folders}
+          onSelect={selectNote}
+          onResizeStart={(event) => startColumnResize("notes", event)}
+          onResizeBy={(delta) => setColumnWidth("notes", notesWidth + delta)}
+        />
       ) : (
         <NotesColumn
           title={
@@ -1298,6 +1312,7 @@ function titleForView(view: ViewKey) {
     favorites: "Favorites",
     tasks: "Tasks",
     graph: "Graph",
+    insights: "Insights",
   }[view];
 }
 
