@@ -14,7 +14,9 @@ type Note struct {
 	Tags     []string
 	Favorite bool
 	// Role is the requesting user's access to the note.
-	Role      NoteRole
+	Role NoteRole
+	// Shared is true when anyone besides the owner can open the note.
+	Shared    bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

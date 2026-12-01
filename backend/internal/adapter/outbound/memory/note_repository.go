@@ -96,6 +96,7 @@ func (r *NoteRepository) GetByID(_ context.Context, ownerID, id string) (domain.
 // view returns the note as userID sees it; Role is empty without access.
 func (r *NoteRepository) view(note domain.Note, userID string) domain.Note {
 	note = cloneNote(note)
+	note.Shared = len(r.shares[note.ID]) > 0
 	if note.OwnerID == userID {
 		note.Role = domain.NoteRoleOwner
 		return note

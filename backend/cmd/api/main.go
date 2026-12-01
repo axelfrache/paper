@@ -154,7 +154,15 @@ func main() {
 		}
 	}()
 
-	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, httpadapter.AuthHTTPConfig{
+	liveStore, err := postgres.NewLiveStore(startupCtx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("live database connection failed: %v", err)
+	}
+	defer liveStore.Close()
+	go liveStore.Run(cleanupCtx)
+	liveService := service.NewLive(notes, liveStore)
+
+	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, httpadapter.AuthHTTPConfig{
 		CookieSecure: cfg.AuthCookieSecure,
 		AIEnabled:    aiEnabled,
 	}, httpadapter.RateLimitConfig{

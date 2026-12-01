@@ -27,6 +27,8 @@ import {
 } from "../lib/diagram";
 import { canEditNote, ownsNote, type AIAction, type Note, type NoteImage } from "../types/note";
 import { MarkdownView } from "../components/MarkdownView";
+import type { LivePeer } from "../lib/live";
+import type { Caret } from "../lib/markdown/edit";
 import type { Diagram } from "../lib/diagram";
 
 type NoteEditorProps = {
@@ -53,6 +55,9 @@ type NoteEditorProps = {
   onToggleFavorite: () => void;
   onDelete: () => void;
   onShare?: () => void;
+  /** People editing this note right now. */
+  peers?: LivePeer[];
+  onCaretChange?: (caret: Caret) => void;
   onSearch: () => void;
   onToggleTheme: () => void;
   onFocusNoteList: () => void;
@@ -113,6 +118,8 @@ export function NoteEditor({
   onToggleFavorite,
   onDelete,
   onShare,
+  peers = [],
+  onCaretChange,
   onSearch,
   onToggleTheme,
   onFocusNoteList,
@@ -295,6 +302,15 @@ export function NoteEditor({
         favorite={note.favorite}
         ownerActions={ownsNote(note)}
         onShare={onShare}
+        presence={peers.length ? (
+          <div className="live-peers" aria-label={`Also here: ${peers.map((peer) => peer.name).join(", ")}`}>
+            {peers.map((peer) => (
+              <span key={peer.clientId} style={{ background: peer.color }} title={peer.name}>
+                {peer.name.slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+          </div>
+        ) : null}
         onToggleFavorite={onToggleFavorite}
         onToggleTheme={onToggleTheme}
         onSearch={onSearch}
@@ -388,6 +404,8 @@ export function NoteEditor({
             exportTitle={note.title}
             diagramDescribeRequest={diagramDescribeRequest}
             placeholder="Start writing... press / to insert a block"
+            remoteCursors={peers.map((peer) => ({ id: peer.clientId, name: peer.name, color: peer.color, caret: peer.caret }))}
+            onCaretChange={onCaretChange}
           />}
           {onOpenNote ? (
             <LocalGraph notes={notes} noteId={note.id} onOpenNote={onOpenNote} />
@@ -455,6 +473,7 @@ function EditorTopbar({
   disabledNoteActions = false,
   ownerActions = true,
   onShare,
+  presence,
   onToggleFavorite,
   onToggleTheme,
   onSearch,
@@ -471,6 +490,7 @@ function EditorTopbar({
   disabledNoteActions?: boolean;
   ownerActions?: boolean;
   onShare?: () => void;
+  presence?: ReactNode;
   onToggleFavorite: () => void;
   onToggleTheme: () => void;
   onSearch: () => void;
@@ -502,6 +522,7 @@ function EditorTopbar({
         </button>
       ) : null}
       <span>{label}</span>
+      {presence}
       {onUndo && onRedo ? (
         <div className="editor-topbar-history">
           <button className="topbar-icon-button" type="button" onClick={onUndo} title="Undo  Ctrl+Z" aria-label="Undo">

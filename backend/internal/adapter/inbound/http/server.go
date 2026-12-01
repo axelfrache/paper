@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/axelfrache/paper/backend/internal/core/port"
+	"github.com/axelfrache/paper/backend/internal/core/service"
 )
 
-func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.AuthService, profiles port.ProfileService, authConfig AuthHTTPConfig, rateConfig RateLimitConfig, allowedOrigins []string) stdhttp.Handler {
+func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.AuthService, profiles port.ProfileService, live *service.Live, authConfig AuthHTTPConfig, rateConfig RateLimitConfig, allowedOrigins []string) stdhttp.Handler {
 	handler := NewHandler(notes, images)
 	authHandler := NewAuthHandler(auth, profiles, authConfig)
 	profileHandler := NewProfileHandler(profiles)
@@ -61,6 +62,9 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("POST /api/ai/chat", ai(handler.Chat))
 	mux.Handle("POST /api/ai/chat/title", ai(handler.ChatTitle))
 	mux.Handle("POST /api/search", requireAuth(auth, stdhttp.HandlerFunc(handler.SearchNotes)))
+	if live != nil {
+		mux.Handle("GET /api/notes/{id}/live", requireAuth(auth, stdhttp.HandlerFunc(NewLiveHandler(live, auth, allowedOrigins).Serve)))
+	}
 	mux.Handle("/api", stdhttp.NotFoundHandler())
 	mux.Handle("/api/", stdhttp.NotFoundHandler())
 	mux.Handle("/", newSPAHandler(embeddedFrontend()))

@@ -137,3 +137,39 @@ type SessionRepository interface {
 	Get(ctx context.Context, id string) (domain.Session, error)
 	Delete(ctx context.Context, id string) error
 }
+
+// LiveEvent is a realtime change fanned out to every replica.
+type LiveEvent struct {
+	// Kind is "update", "init", "awareness" or "resync" (the client must reload the document).
+	Kind   string
+	NoteID string
+	Epoch  string
+	Seq    int64
+	Data   []byte
+	// Origin identifies the connection that produced the event, so it is not echoed back.
+	Origin string
+}
+
+// LiveState is the stored Yjs document of a note; an empty Epoch means none exists yet.
+type LiveState struct {
+	Epoch    string
+	Snapshot []byte
+	Updates  [][]byte
+	Seq      int64
+}
+
+var ErrLiveStale = domain.NewInvalidError("The live document changed; reload it.")
+
+// LiveStore keeps Yjs documents and fans changes out across replicas.
+// It holds no state a replica needs to own: any replica can serve any note.
+type LiveStore interface {
+	Subscribe(noteID string) (<-chan LiveEvent, func())
+	Load(ctx context.Context, noteID string) (LiveState, error)
+	// Init stores the first document state; false means another client won the race.
+	Init(ctx context.Context, noteID, epoch string, state []byte, origin string) (bool, error)
+	// Append stores an update; it returns ErrLiveStale when epoch is not the current one.
+	Append(ctx context.Context, noteID, epoch string, update []byte, origin string) (int64, error)
+	// Compact replaces the updates up to seq with a snapshot of the document.
+	Compact(ctx context.Context, noteID, epoch string, seq int64, snapshot []byte) error
+	Awareness(ctx context.Context, noteID string, data []byte, origin string) error
+}

@@ -14,10 +14,11 @@ type Props = {
   note: Note;
   currentUserId: string;
   onLeft: () => void;
+  onSharedChange: (shared: boolean) => void;
   onClose: () => void;
 };
 
-export function ShareDialog({ note, currentUserId, onLeft, onClose }: Props) {
+export function ShareDialog({ note, currentUserId, onLeft, onSharedChange, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [shares, setShares] = useState<NoteShare[] | null>(null);
   const [email, setEmail] = useState("");
@@ -38,6 +39,12 @@ export function ShareDialog({ note, currentUserId, onLeft, onClose }: Props) {
       setError(err instanceof Error ? err.message : "Could not load access."),
     );
   }, [note.id]);
+
+  const sharedChange = useRef(onSharedChange);
+  sharedChange.current = onSharedChange;
+  useEffect(() => {
+    if (shares) sharedChange.current(shares.length > 0);
+  }, [shares?.length]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
