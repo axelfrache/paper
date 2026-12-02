@@ -110,7 +110,7 @@ it("requires confirmation before removing access and keeps owner-only notes priv
   expect(api.unshareNote).toHaveBeenCalledWith("note", "editor");
   expect(host.textContent).not.toContain("bob@example.com");
   expect(host.textContent).toContain("Only you have access");
-  expect(onSharedChange).toHaveBeenLastCalledWith(false);
+  expect(onSharedChange).toHaveBeenLastCalledWith(false, []);
 });
 
 it("shows access to viewers without management controls and allows leaving", async () => {
@@ -158,7 +158,7 @@ it("preserves access after a failed removal", async () => {
     "Access could not be removed.",
   );
   expect(host.textContent).toContain("bob@example.com");
-  expect(onSharedChange).toHaveBeenLastCalledWith(true);
+  expect(onSharedChange).toHaveBeenLastCalledWith(true, expect.any(Array));
 });
 
 it("retries loading and never reports a failed list as an unshared note", async () => {
@@ -167,7 +167,7 @@ it("retries loading and never reports a failed list as an unshared note", async 
   expect(onSharedChange).not.toHaveBeenCalled();
   await click("Retry loading access");
   expect(host.textContent).toContain("bob@example.com");
-  expect(onSharedChange).toHaveBeenLastCalledWith(true);
+  expect(onSharedChange).toHaveBeenLastCalledWith(true, expect.any(Array));
 });
 
 it("adds a person and displays their granted role", async () => {
@@ -190,7 +190,7 @@ it("adds a person and displays their granted role", async () => {
   );
   expect(host.textContent).toContain("Bob");
   expect(host.textContent).toContain("No email was sent.");
-  expect(onSharedChange).toHaveBeenLastCalledWith(true);
+  expect(onSharedChange).toHaveBeenLastCalledWith(true, expect.any(Array));
   expect(input.value).toBe("");
 });
 

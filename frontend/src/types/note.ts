@@ -9,6 +9,7 @@ export type Note = {
   role?: NoteRole;
   /** True when anyone besides the owner can open the note. */
   shared?: boolean;
+  participants?: NoteShare[];
   createdAt: string;
   updatedAt: string;
 };
@@ -16,6 +17,7 @@ export type Note = {
 export type NoteRole = "owner" | "collaborator" | "editor" | "viewer";
 
 export type NoteShare = {
+  avatarUrl?: string;
   userId: string;
   email: string;
   name: string;

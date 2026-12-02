@@ -1,7 +1,8 @@
+import { NoteParticipants } from "./NoteParticipants";
 import { ActionMenu } from "./ActionMenu";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { MoreHorizontal, Copy, PanelLeftOpen, Plus, PanelRightOpen, Search, Star, StarOff, Trash2, Users, X } from "lucide-react";
+import { MoreHorizontal, Copy, PanelLeftOpen, Plus, PanelRightOpen, Search, Star, StarOff, Trash2, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { parseInline } from "../lib/markdown/inline";
 import type { MarkdownInline } from "../lib/markdown/inline";
@@ -15,6 +16,8 @@ import { ownsNote, type Note } from "../types/note";
 type NoteDirection = "previous" | "next";
 
 type NotesColumnProps = {
+  currentUserId?: string;
+  onShareNote?: (note: Note) => void;
   folders?: Folder[];
   showFolders?: boolean;
   onMoveNotes?: (ids: string[]) => void;
@@ -47,6 +50,7 @@ type NotesColumnProps = {
 };
 
 export function NotesColumn({
+  currentUserId, onShareNote,
   folders = [], showFolders = false, onMoveNotes, onSearchAll, onSelectionChange, onDeleteSelected,
   title,
   notes,
@@ -224,7 +228,6 @@ export function NotesColumn({
             <div className="note-card-title">
               <strong>{renderHighlighted(note.title || "Untitled", query)}</strong>
               {note.favorite ? <Star size={12} fill="currentColor" strokeWidth={1.8} /> : null}
-              {ownsNote(note) ? null : <Users size={12} strokeWidth={1.8} aria-label={`Shared with you · ${note.role}`} />}
             </div>
             <p><NoteSummaryPreview content={note.content} query={query} /></p>
             {showFolders && note.folderId ? <div className="note-card-folder"><span className="folder-dot" style={{ background: folderColors[folders.find((folder) => folder.id === note.folderId)?.color ?? "slate"] }} />{folders.find((folder) => folder.id === note.folderId)?.name}</div> : null}
@@ -237,6 +240,7 @@ export function NotesColumn({
               </div>
             </div>
           </button>
+          <NoteParticipants note={note} currentUserId={currentUserId} onOpen={onShareNote ? () => onShareNote(note) : undefined} disabled={selecting} />
           {!selecting ? <button className="row-actions" aria-haspopup="menu" aria-expanded={menu?.note.id === note.id} aria-label={`Actions for ${note.title || "Untitled"}`} onClick={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             setMenu({ note, x: bounds.right, y: bounds.bottom });

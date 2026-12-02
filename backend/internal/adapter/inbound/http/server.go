@@ -38,6 +38,7 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("PATCH /api/profile", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.Update), true))
 	mux.Handle("POST /api/profile/avatar", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.UploadAvatar), true))
 	mux.Handle("DELETE /api/profile/avatar", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.RemoveAvatar), true))
+	mux.Handle("GET /api/notes/{id}/participants/{userID}/avatar", requireAuth(auth, profileHandler.ParticipantAvatar(notes)))
 	mux.Handle("GET /api/profile/avatar", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.Avatar)))
 	mux.Handle("GET /api/folders", requireAuth(auth, stdhttp.HandlerFunc(handler.ListFolders)))
 	mux.Handle("POST /api/folders", requireAuth(auth, stdhttp.HandlerFunc(handler.SaveFolder), true))

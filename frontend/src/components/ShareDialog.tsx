@@ -30,7 +30,7 @@ type Props = {
   note: Note;
   currentUserId: string;
   onLeft: () => void;
-  onSharedChange: (shared: boolean) => void;
+  onSharedChange: (shared: boolean, participants: NoteShare[]) => void;
   onClose: () => void;
 };
 
@@ -84,8 +84,9 @@ export function ShareDialog({
   sharedChange.current = onSharedChange;
   const shared = shares?.some((share) => share.role !== "owner");
   useEffect(() => {
-    if (shared !== undefined) sharedChange.current(shared);
-  }, [shared]);
+    if (shared !== undefined && shares)
+      sharedChange.current(shared, shared ? shares : []);
+  }, [shared, shares]);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);

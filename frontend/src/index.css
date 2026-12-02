@@ -6141,3 +6141,14 @@ span.account-avatar-lg {
 .paper-select-option.is-active { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .paper-select-option[aria-selected="true"] { color: var(--accent); }
 .paper-select-option > svg { flex-shrink: 0; }
+
+.note-card-row:has(.note-participants) > .note-card { padding-bottom: 48px; }
+.note-participants { position: absolute; bottom: 12px; left: 16px; max-width: calc(100% - 32px); display: inline-flex; align-items: center; gap: 8px; padding: 2px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+.note-participants:hover:not(:disabled), .note-participants:focus-visible { background: var(--hover-soft); color: var(--text); }
+.note-participants:disabled { cursor: default; }
+.note-participant-stack { display: flex; align-items: center; padding-left: 0; }
+.note-participant-avatar, .note-participant-overflow { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; border: 2px solid var(--surface); box-sizing: border-box; font-size: 10px; font-weight: 600; overflow: hidden; }
+.note-participant-stack > span + span { margin-left: -6px; }
+.note-participant-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.note-participant-overflow { background: var(--bg); color: var(--muted-strong); min-width: 25px; width: auto; padding: 0 3px; }
+.note-card-row:has(.note-select-checkbox) .note-participants { left: 42px; }

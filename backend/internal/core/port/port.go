@@ -121,6 +121,7 @@ type ProfileService interface {
 	SetAvatar(ctx context.Context, upload domain.ImageUpload) (domain.UserProfile, error)
 	RemoveAvatar(ctx context.Context) (domain.UserProfile, error)
 	OpenAvatar(ctx context.Context) (StoredImage, error)
+	OpenAvatarForUser(ctx context.Context, userID string) (StoredImage, error)
 	DeleteAccount(ctx context.Context) error
 }
 

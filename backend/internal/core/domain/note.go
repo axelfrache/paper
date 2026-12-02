@@ -16,9 +16,10 @@ type Note struct {
 	// Role is the requesting user's access to the note.
 	Role NoteRole
 	// Shared is true when anyone besides the owner can open the note.
-	Shared    bool
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Participants []NoteShare
+	Shared       bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type NoteRole string
@@ -45,10 +46,11 @@ func (r NoteRole) Grantable() bool {
 }
 
 type NoteShare struct {
-	UserID string
-	Email  string
-	Name   string
-	Role   NoteRole
+	HasAvatar bool
+	UserID    string
+	Email     string
+	Name      string
+	Role      NoteRole
 }
 
 type NoteDraft struct {

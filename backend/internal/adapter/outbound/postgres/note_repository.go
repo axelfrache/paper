@@ -95,7 +95,14 @@ func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft d
 // noteColumns hides the owner's folder and favorite from people the note is shared with.
 const noteColumns = `n.id, n.title, n.content, n.tags, (n.favorite and n.owner_id = $1), n.created_at, n.updated_at,
 	case when n.owner_id = $1 then n.folder_id end, n.owner_id, coalesce(s.role, 'owner'),
-	exists (select 1 from note_shares x where x.note_id = n.id)`
+	exists (select 1 from note_shares x where x.note_id = n.id),
+	coalesce((select json_agg(json_build_object('UserID', a.user_id, 'Name', coalesce(nullif(p.display_name, ''), d.display_name, ''),
+		'Email', coalesce(d.email, ''), 'Role', a.role, 'HasAvatar', coalesce(p.avatar_key <> '', false)) order by a.position, a.user_id)
+		from (select n.owner_id as user_id, 'owner' as role, 0 as position
+			union all select x.user_id, x.role, 1 from note_shares x where x.note_id = n.id) a
+		left join user_directory d on d.user_id = a.user_id
+		left join user_profiles p on p.user_id = a.user_id
+		where exists (select 1 from note_shares x where x.note_id = n.id)), '[]'::json)`
 
 const noteAccess = `from notes n left join note_shares s on s.note_id = n.id and s.user_id = $1
 	where n.deleted_at is null and (n.owner_id = $1 or s.user_id is not null)`
@@ -128,13 +135,14 @@ func (r *NoteRepository) List(ctx context.Context, userID string) ([]domain.Note
 
 func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error) {
 	rows, err := r.pool.Query(ctx, `
-		select access.user_id, coalesce(d.email, ''), coalesce(d.display_name, ''), access.role
+		select access.user_id, coalesce(d.email, ''), coalesce(nullif(p.display_name, ''), d.display_name, ''), access.role, coalesce(p.avatar_key <> '', false)
 		from (
 			select owner_id as user_id, 'owner' as role, 0 as position, created_at from notes where id = $1
 			union all
 			select user_id, role, 1 as position, created_at from note_shares where note_id = $1
 		) access
 		left join user_directory d on d.user_id = access.user_id
+		left join user_profiles p on p.user_id = access.user_id
 		order by access.position, access.created_at, access.user_id
 	`, noteID)
 	if err != nil {
@@ -142,7 +150,7 @@ func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domai
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
 		var share domain.NoteShare
-		err := row.Scan(&share.UserID, &share.Email, &share.Name, &share.Role)
+		err := row.Scan(&share.UserID, &share.Email, &share.Name, &share.Role, &share.HasAvatar)
 		return share, err
 	})
 }
@@ -168,14 +176,15 @@ func (r *NoteRepository) DeleteShare(ctx context.Context, noteID, userID string)
 
 func (r *NoteRepository) FindUserByEmail(ctx context.Context, email string) (domain.NoteShare, error) {
 	rows, err := r.pool.Query(ctx, `
-		select user_id, email, display_name from user_directory where lower(email) = lower($1) limit 2
+		select d.user_id, d.email, coalesce(nullif(p.display_name, ''), d.display_name), coalesce(p.avatar_key <> '', false)
+		from user_directory d left join user_profiles p on p.user_id = d.user_id where lower(d.email) = lower($1) limit 2
 	`, email)
 	if err != nil {
 		return domain.NoteShare{}, err
 	}
 	users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
 		var user domain.NoteShare
-		err := row.Scan(&user.UserID, &user.Email, &user.Name)
+		err := row.Scan(&user.UserID, &user.Email, &user.Name, &user.HasAvatar)
 		return user, err
 	})
 	if err != nil {
@@ -204,14 +213,15 @@ func (r *NoteRepository) Delete(ctx context.Context, ownerID, id string) error {
 }
 
 func (r *NoteRepository) Restore(ctx context.Context, ownerID, id string) (domain.Note, error) {
-	row := r.pool.QueryRow(ctx, `
-		update notes
-		set deleted_at = null
-		where id = $1 and owner_id = $2 and deleted_at is not null and deleted_at > now() - interval '30 days'
-		returning id, title, content, tags, favorite, created_at, updated_at, folder_id, owner_id, 'owner',
-			exists (select 1 from note_shares x where x.note_id = notes.id)
-	`, id, ownerID)
-	return scanNote(row, id)
+	command, err := r.pool.Exec(ctx, `update notes set deleted_at = null
+		where id = $1 and owner_id = $2 and deleted_at is not null and deleted_at > now() - interval '30 days'`, id, ownerID)
+	if err != nil {
+		return domain.Note{}, err
+	}
+	if command.RowsAffected() == 0 {
+		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
+	}
+	return r.GetByID(ctx, ownerID, id)
 }
 
 func (r *NoteRepository) PurgeExpired(ctx context.Context, olderThan time.Duration) ([]domain.NoteImageRecord, error) {
@@ -365,14 +375,17 @@ type noteScanner interface {
 
 func scanNote(scanner noteScanner, requestedID string) (domain.Note, error) {
 	var note domain.Note
-	var rawTags []byte
-	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID, &note.OwnerID, &note.Role, &note.Shared); err != nil {
+	var rawTags, rawParticipants []byte
+	if err := scanner.Scan(&note.ID, &note.Title, &note.Content, &rawTags, &note.Favorite, &note.CreatedAt, &note.UpdatedAt, &note.FolderID, &note.OwnerID, &note.Role, &note.Shared, &rawParticipants); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", requestedID)
 		}
 		return domain.Note{}, err
 	}
 	if err := json.Unmarshal(rawTags, &note.Tags); err != nil {
+		return domain.Note{}, err
+	}
+	if err := json.Unmarshal(rawParticipants, &note.Participants); err != nil {
 		return domain.Note{}, err
 	}
 	note.Tags = domain.NormalizeTags(note.Tags)

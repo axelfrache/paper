@@ -1065,6 +1065,8 @@ export function NotesPage({
         />
       ) : (
         <NotesColumn
+          currentUserId={user.id}
+          onShareNote={(note) => { selectNote(note); setShareOpen(true); }}
           title={
             folderScope === undefined
               ? titleForView(view)
@@ -1228,9 +1230,9 @@ export function NotesPage({
           note={activeNote}
           currentUserId={user.id}
           onClose={() => setShareOpen(false)}
-          onSharedChange={(shared) => {
+          onSharedChange={(shared, participants) => {
             const id = activeNote.id;
-            notesRef.current = notesRef.current.map((note) => (note.id === id ? { ...note, shared } : note));
+            notesRef.current = notesRef.current.map((note) => (note.id === id ? { ...note, shared, participants } : note));
             setNotes(notesRef.current);
           }}
           onLeft={() => {

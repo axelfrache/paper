@@ -39,7 +39,7 @@ func TestNoteSharingQueries(t *testing.T) {
 	}
 
 	listed, err := notes.List(ctx, "viewer")
-	if err != nil || len(listed) != 1 || listed[0].Role != domain.NoteRoleViewer || listed[0].Favorite || listed[0].OwnerID != "owner" {
+	if err != nil || len(listed) != 1 || listed[0].Role != domain.NoteRoleViewer || listed[0].Favorite || listed[0].OwnerID != "owner" || !listed[0].Shared || len(listed[0].Participants) != 3 || listed[0].Participants[0].UserID != "owner" {
 		t.Fatalf("viewer list = %#v, %v", listed, err)
 	}
 	if _, err := notes.Update(ctx, "viewer", note.ID, domain.NoteDraft{Title: "x"}); err == nil {
@@ -50,7 +50,7 @@ func TestNoteSharingQueries(t *testing.T) {
 		t.Fatalf("editor update = %#v, %v", updated, err)
 	}
 	owned, err := notes.GetByID(ctx, "owner", note.ID)
-	if err != nil || !owned.Favorite || owned.Role != domain.NoteRoleOwner {
+	if err != nil || !owned.Favorite || owned.Role != domain.NoteRoleOwner || !owned.Shared || len(owned.Participants) != 3 {
 		t.Fatalf("owner view = %#v, %v", owned, err)
 	}
 	if _, err := notes.GetImage(ctx, "viewer", "img"); err != nil {

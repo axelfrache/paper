@@ -123,7 +123,14 @@ func (s *Profile) OpenAvatar(ctx context.Context) (port.StoredImage, error) {
 	if err != nil {
 		return port.StoredImage{}, err
 	}
-	profile, err := s.load(ctx, user.ID)
+	return s.OpenAvatarForUser(ctx, user.ID)
+}
+
+func (s *Profile) OpenAvatarForUser(ctx context.Context, userID string) (port.StoredImage, error) {
+	if _, err := domain.RequireUser(ctx); err != nil {
+		return port.StoredImage{}, err
+	}
+	profile, err := s.load(ctx, userID)
 	if err != nil {
 		return port.StoredImage{}, err
 	}

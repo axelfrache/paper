@@ -1,6 +1,7 @@
 package http
 
 import (
+	"net/url"
 	"time"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
@@ -25,30 +26,36 @@ func (d noteDraftDTO) toDomain() domain.NoteDraft {
 }
 
 type noteDTO struct {
-	FolderID  *string   `json:"folderId"`
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	Content   string    `json:"content"`
-	Tags      []string  `json:"tags"`
-	Favorite  bool      `json:"favorite"`
-	Role      string    `json:"role"`
-	Shared    bool      `json:"shared"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	Participants []noteShareDTO `json:"participants"`
+	FolderID     *string        `json:"folderId"`
+	ID           string         `json:"id"`
+	Title        string         `json:"title"`
+	Content      string         `json:"content"`
+	Tags         []string       `json:"tags"`
+	Favorite     bool           `json:"favorite"`
+	Role         string         `json:"role"`
+	Shared       bool           `json:"shared"`
+	CreatedAt    time.Time      `json:"createdAt"`
+	UpdatedAt    time.Time      `json:"updatedAt"`
 }
 
 func newNoteDTO(note domain.Note) noteDTO {
+	participants := make([]noteShareDTO, 0, len(note.Participants))
+	for _, participant := range note.Participants {
+		participants = append(participants, newNoteParticipantDTO(note.ID, participant))
+	}
 	return noteDTO{
-		FolderID:  note.FolderID,
-		ID:        note.ID,
-		Title:     note.Title,
-		Content:   note.Content,
-		Tags:      note.Tags,
-		Favorite:  note.Favorite,
-		Role:      string(note.Role),
-		Shared:    note.Shared,
-		CreatedAt: note.CreatedAt,
-		UpdatedAt: note.UpdatedAt,
+		Participants: participants,
+		FolderID:     note.FolderID,
+		ID:           note.ID,
+		Title:        note.Title,
+		Content:      note.Content,
+		Tags:         note.Tags,
+		Favorite:     note.Favorite,
+		Role:         string(note.Role),
+		Shared:       note.Shared,
+		CreatedAt:    note.CreatedAt,
+		UpdatedAt:    note.UpdatedAt,
 	}
 }
 
@@ -149,12 +156,21 @@ type shareRequestDTO struct {
 }
 
 type noteShareDTO struct {
-	UserID string `json:"userId"`
-	Email  string `json:"email"`
-	Name   string `json:"name"`
-	Role   string `json:"role"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	UserID    string `json:"userId"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
 }
 
 func newNoteShareDTO(share domain.NoteShare) noteShareDTO {
 	return noteShareDTO{UserID: share.UserID, Email: share.Email, Name: share.Name, Role: string(share.Role)}
+}
+
+func newNoteParticipantDTO(noteID string, share domain.NoteShare) noteShareDTO {
+	dto := newNoteShareDTO(share)
+	if share.HasAvatar {
+		dto.AvatarURL = "/api/notes/" + url.PathEscape(noteID) + "/participants/" + url.PathEscape(share.UserID) + "/avatar"
+	}
+	return dto
 }

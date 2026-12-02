@@ -112,7 +112,7 @@ func (h *Handler) ListShares(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	}
 	out := make([]noteShareDTO, 0, len(shares))
 	for _, share := range shares {
-		out = append(out, newNoteShareDTO(share))
+		out = append(out, newNoteParticipantDTO(r.PathValue("id"), share))
 	}
 	writeJSON(w, stdhttp.StatusOK, out)
 }
@@ -128,7 +128,7 @@ func (h *Handler) ShareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, stdhttp.StatusOK, newNoteShareDTO(share))
+	writeJSON(w, stdhttp.StatusOK, newNoteParticipantDTO(r.PathValue("id"), share))
 }
 
 func (h *Handler) UnshareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {

@@ -97,6 +97,21 @@ func (r *NoteRepository) GetByID(_ context.Context, ownerID, id string) (domain.
 func (r *NoteRepository) view(note domain.Note, userID string) domain.Note {
 	note = cloneNote(note)
 	note.Shared = len(r.shares[note.ID]) > 0
+	if note.Shared {
+		owner := domain.NoteShare{UserID: note.OwnerID, Role: domain.NoteRoleOwner}
+		for _, user := range r.users {
+			if user.UserID == note.OwnerID {
+				owner.Name, owner.Email = user.Name, user.Email
+			}
+		}
+		note.Participants = []domain.NoteShare{owner}
+		for _, share := range r.shares[note.ID] {
+			note.Participants = append(note.Participants, share)
+		}
+		sort.Slice(note.Participants[1:], func(i, j int) bool { return note.Participants[i+1].UserID < note.Participants[j+1].UserID })
+	} else {
+		note.Participants = nil
+	}
 	if note.OwnerID == userID {
 		note.Role = domain.NoteRoleOwner
 		return note

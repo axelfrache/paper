@@ -143,3 +143,22 @@ func TestAccessListIncludesProtectedOwner(t *testing.T) {
 		t.Fatalf("demoted editor can still edit: %v", err)
 	}
 }
+
+func TestParticipantsVisibleToOwnersAndRecipients(t *testing.T) {
+	svc, _, ctxs, note := shareFixture(t)
+	for _, user := range []string{"owner", "viewer"} {
+		notes, err := svc.ListNotes(ctxs[user])
+		if err != nil || len(notes) != 1 || !notes[0].Shared || len(notes[0].Participants) != 4 || notes[0].Participants[0].UserID != "owner" {
+			t.Fatalf("%s participants: %#v %v", user, notes, err)
+		}
+	}
+	for _, user := range []string{"viewer", "editor", "collab"} {
+		if err := svc.UnshareNote(ctxs["owner"], note.ID, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	private, err := svc.GetNote(ctxs["owner"], note.ID)
+	if err != nil || private.Shared || len(private.Participants) != 0 {
+		t.Fatalf("private note: %#v %v", private, err)
+	}
+}

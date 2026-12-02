@@ -105,3 +105,31 @@ func (h *ProfileHandler) writeUser(w stdhttp.ResponseWriter, r *stdhttp.Request,
 	user, _ := domain.UserFromContext(r.Context())
 	writeJSON(w, stdhttp.StatusOK, userResponse(user, profile))
 }
+
+func (h *ProfileHandler) ParticipantAvatar(notes port.NoteService) stdhttp.HandlerFunc {
+	return func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		shares, err := notes.ListShares(r.Context(), r.PathValue("id"))
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		for _, share := range shares {
+			if share.UserID != r.PathValue("userID") {
+				continue
+			}
+			avatar, err := h.profiles.OpenAvatarForUser(r.Context(), share.UserID)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			defer avatar.Body.Close()
+			w.Header().Set("Content-Type", avatar.ContentType)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+			w.Header().Set("Cache-Control", "private, no-store")
+			_, _ = io.Copy(w, avatar.Body)
+			return
+		}
+		writeError(w, domain.NewNotFoundError("Participant was not found."))
+	}
+}
