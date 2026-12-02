@@ -6043,12 +6043,12 @@ span.account-avatar-lg {
 .share-dialog .share-note-title { margin: 0 0 22px; overflow-wrap: anywhere; }
 .share-form { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .share-form label { font-size: 13px; font-weight: 600; }
-.share-form input, .share-dialog select { min-width: 0; border: 1px solid var(--line-input); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.share-form input, .share-dialog .paper-select-trigger { min-width: 0; border: 1px solid var(--line-input); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .share-form input { width: 100%; box-sizing: border-box; }
 .share-add-controls { display: flex; gap: 10px; }
-.share-add-controls select { flex: 1; }
+.share-add-controls .paper-select-trigger { flex: 1; }
 .share-dialog button { cursor: pointer; }
-.share-dialog button:disabled, .share-dialog select:disabled { cursor: default; opacity: .55; }
+.share-dialog button:disabled, .share-dialog .paper-select-trigger:disabled { cursor: default; opacity: .55; }
 .share-form .folder-primary { border: 0; border-radius: 8px; padding: 10px 16px; background: var(--accent); color: white; font-size: 13px; font-weight: 500; }
 .share-dialog .share-form p { margin: 0; font-size: 12px; }
 .share-access { margin-top: 24px; }
@@ -6064,7 +6064,7 @@ span.account-avatar-lg {
 .share-person strong span, .share-person small { color: var(--muted); font-weight: 400; }
 .share-person small { font-size: 11px; }
 .share-person-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 200px; }
-.share-person-actions select { padding: 7px 8px; font-size: 12px; max-width: 130px; }
+.share-person-actions .paper-select-trigger { padding: 7px 8px; font-size: 12px; max-width: 130px; }
 .share-role-badge { border-radius: 6px; background: var(--bg); color: var(--muted-strong); font-size: 12px; padding: 6px 9px; }
 .share-list button, .share-confirm button, .share-footer button, .share-retry { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); padding: 7px 10px; font-size: 12px; }
 .share-dialog .share-private { display: flex; align-items: center; gap: 8px; font-size: 12px; }
@@ -6129,3 +6129,15 @@ span.account-avatar-lg {
   font-size: 11px;
   font-weight: 600;
 }
+
+.paper-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.paper-select-trigger svg { flex-shrink: 0; color: var(--muted); }
+.paper-select-trigger[aria-expanded="true"] { border-color: var(--accent); }
+.paper-select-menu { position: fixed; z-index: 100; box-sizing: border-box; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 8px 30px #0002; overflow-y: auto; }
+.paper-select-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+.paper-select-option > span { display: grid; gap: 3px; }
+.paper-select-option strong { font-size: 13px; font-weight: 500; }
+.paper-select-option small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.paper-select-option.is-active { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.paper-select-option[aria-selected="true"] { color: var(--accent); }
+.paper-select-option > svg { flex-shrink: 0; }

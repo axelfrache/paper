@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { LockKeyhole, Users, X } from "lucide-react";
+import { Select } from "./Select";
 import { listShares, shareNote, unshareNote } from "../lib/api";
 import { useBackLayer } from "../lib/useBackLayer";
 import { canShareNote, type Note, type NoteShare } from "../types/note";
@@ -164,21 +165,14 @@ export function ShareDialog({
               onChange={(event) => setEmail(event.target.value)}
             />
             <div className="share-add-controls">
-              <select
-                aria-label="Role"
-                aria-describedby="share-role-help"
+              <Select
+                label="Role"
+                describedBy="share-role-help"
                 value={role}
+                options={roles}
                 disabled={busy || !shares}
-                onChange={(event) =>
-                  setRole(event.target.value as GrantableRole)
-                }
-              >
-                {roles.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setRole}
+              />
               <button
                 className="folder-primary"
                 type="submit"
@@ -245,24 +239,18 @@ export function ShareDialog({
                   </div>
                   <div className="share-person-actions">
                     {manage && !owner && !isSelf && share.email ? (
-                      <select
-                        aria-label={`Role for ${share.email}`}
-                        value={share.role}
+                      <Select
+                        label={`Role for ${share.email}`}
+                        value={share.role as GrantableRole}
+                        options={roles}
                         disabled={busy || removing !== null}
-                        onChange={(event) => {
-                          const next = event.target.value as GrantableRole;
+                        onChange={(next) => {
                           void run(async () => {
                             upsert(await shareNote(note.id, share.email, next));
                             setNotice(`Role updated for ${name}.`);
                           });
                         }}
-                      >
-                        {roles.map((item) => (
-                          <option key={item.value} value={item.value}>
-                            {item.label}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     ) : (
                       <span className="share-role-badge">
                         {roleLabel(share.role)}

@@ -85,19 +85,18 @@ it("lists the owner and members and lets the owner change roles", async () => {
   expect(
     host.querySelector('[aria-label="Role for alice@example.com"]'),
   ).toBeNull();
-  const select = host.querySelector<HTMLSelectElement>(
+  const select = host.querySelector<HTMLButtonElement>(
     '[aria-label="Role for bob@example.com"]',
   )!;
-  await act(async () => {
-    select.value = "viewer";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  await act(async () => select.click());
+  const viewer = host.querySelector<HTMLElement>('[role="option"]')!;
+  await act(async () => viewer.click());
   expect(api.shareNote).toHaveBeenCalledWith(
     "note",
     "bob@example.com",
     "viewer",
   );
-  expect(select.value).toBe("viewer");
+  expect(select.textContent).toBe("Viewer");
 });
 
 it("requires confirmation before removing access and keeps owner-only notes private", async () => {
@@ -118,7 +117,7 @@ it("shows access to viewers without management controls and allows leaving", asy
   api.listShares.mockResolvedValue([owner, { ...editor, role: "viewer" }]);
   await render("viewer", "editor");
   expect(host.querySelector("form")).toBeNull();
-  expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelector('[role="combobox"]')).toBeNull();
   expect(host.textContent).toContain("Alice");
   await click("Leave note");
   // The row button is disabled while confirmation is open; target the confirmation button.
@@ -193,4 +192,32 @@ it("adds a person and displays their granted role", async () => {
   expect(host.textContent).toContain("No email was sent.");
   expect(onSharedChange).toHaveBeenLastCalledWith(true);
   expect(input.value).toBe("");
+});
+
+it("supports keyboard selection and Escape without changing the role", async () => {
+  await render();
+  const trigger = host.querySelector<HTMLButtonElement>('[aria-label="Role"]')!;
+  const key = async (value: string) =>
+    act(async () => {
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: value,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  await act(async () => trigger.focus());
+  await key("ArrowDown");
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  await key("Home");
+  await key("Enter");
+  expect(trigger.textContent).toBe("Viewer");
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  await key("Enter");
+  await key("End");
+  await key("Escape");
+  expect(trigger.textContent).toBe("Viewer");
+  expect(document.activeElement).toBe(trigger);
+  expect(host.querySelector("select")).toBeNull();
 });
