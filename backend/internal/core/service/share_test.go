@@ -89,7 +89,7 @@ func TestSharingPermissions(t *testing.T) {
 		t.Fatal("viewer still has access after leaving")
 	}
 	shares, err := svc.ListShares(ctxs["editor"], note.ID)
-	if err != nil || len(shares) != 3 {
+	if err != nil || len(shares) != 4 {
 		t.Fatalf("shares = %#v, %v", shares, err)
 	}
 }
@@ -119,5 +119,27 @@ func TestSharedNoteImages(t *testing.T) {
 	}
 	if err := images.Delete(ctxs["owner"], image.ID); err != nil {
 		t.Fatalf("owner delete: %v", err)
+	}
+}
+
+func TestAccessListIncludesProtectedOwner(t *testing.T) {
+	svc, _, ctxs, note := shareFixture(t)
+	for _, user := range []string{"owner", "viewer", "editor", "collab"} {
+		shares, err := svc.ListShares(ctxs[user], note.ID)
+		if err != nil || len(shares) != 4 || shares[0].UserID != "owner" || shares[0].Role != domain.NoteRoleOwner || shares[0].Email != "owner@example.com" {
+			t.Fatalf("%s access list = %#v, %v", user, shares, err)
+		}
+		if err := svc.UnshareNote(ctxs[user], note.ID, "owner"); !isKind(err, domain.KindForbidden) {
+			t.Fatalf("%s removed owner: %v", user, err)
+		}
+	}
+	if _, err := svc.ListShares(ctxs["stranger"], note.ID); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("stranger listed access: %v", err)
+	}
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "editor@example.com", domain.NoteRoleViewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateNote(ctxs["editor"], note.ID, domain.NoteDraft{Title: "Denied"}); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("demoted editor can still edit: %v", err)
 	}
 }

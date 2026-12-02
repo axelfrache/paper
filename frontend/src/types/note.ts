@@ -19,11 +19,12 @@ export type NoteShare = {
   userId: string;
   email: string;
   name: string;
-  role: Exclude<NoteRole, "owner">;
+  role: NoteRole;
 };
 
 export const canEditNote = (note: Pick<Note, "role">) => note.role !== "viewer";
-export const ownsNote = (note: Pick<Note, "role">) => !note.role || note.role === "owner";
+export const ownsNote = (note: Pick<Note, "role">) =>
+  !note.role || note.role === "owner";
 export const canShareNote = (note: Pick<Note, "role">) =>
   ownsNote(note) || note.role === "collaborator";
 

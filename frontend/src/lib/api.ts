@@ -155,7 +155,11 @@ export function listShares(noteId: string) {
   return request<NoteShare[]>(`/api/notes/${noteId}/shares`);
 }
 
-export function shareNote(noteId: string, email: string, role: NoteShare["role"]) {
+export function shareNote(
+  noteId: string,
+  email: string,
+  role: Exclude<NoteShare["role"], "owner">,
+) {
   return request<NoteShare>(`/api/notes/${noteId}/shares`, {
     method: "PUT",
     body: JSON.stringify({ email, role }),
@@ -163,9 +167,12 @@ export function shareNote(noteId: string, email: string, role: NoteShare["role"]
 }
 
 export function unshareNote(noteId: string, userId: string) {
-  return request<void>(`/api/notes/${noteId}/shares/${encodeURIComponent(userId)}`, {
-    method: "DELETE",
-  });
+  return request<void>(
+    `/api/notes/${noteId}/shares/${encodeURIComponent(userId)}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 export function deleteNote(id: string) {

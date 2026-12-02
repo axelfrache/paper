@@ -128,10 +128,14 @@ func (r *NoteRepository) List(ctx context.Context, userID string) ([]domain.Note
 
 func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error) {
 	rows, err := r.pool.Query(ctx, `
-		select s.user_id, coalesce(d.email, ''), coalesce(d.display_name, ''), s.role
-		from note_shares s left join user_directory d on d.user_id = s.user_id
-		where s.note_id = $1
-		order by s.created_at
+		select access.user_id, coalesce(d.email, ''), coalesce(d.display_name, ''), access.role
+		from (
+			select owner_id as user_id, 'owner' as role, 0 as position, created_at from notes where id = $1
+			union all
+			select user_id, role, 1 as position, created_at from note_shares where note_id = $1
+		) access
+		left join user_directory d on d.user_id = access.user_id
+		order by access.position, access.created_at, access.user_id
 	`, noteID)
 	if err != nil {
 		return nil, err

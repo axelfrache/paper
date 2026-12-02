@@ -60,7 +60,7 @@ func TestNoteSharingQueries(t *testing.T) {
 		t.Fatal("stranger read the image")
 	}
 	shares, err := notes.ListShares(ctx, note.ID)
-	if err != nil || len(shares) != 2 || shares[0].Email == "" {
+	if err != nil || len(shares) != 3 || shares[0].Email == "" || shares[0].Role != domain.NoteRoleOwner {
 		t.Fatalf("shares = %#v, %v", shares, err)
 	}
 	if err := notes.DeleteShare(ctx, note.ID, "viewer"); err != nil {

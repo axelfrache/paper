@@ -25,6 +25,7 @@ type NoteService interface {
 	AssistNote(ctx context.Context, id string, action domain.AIAction) (domain.AISuggestion, error)
 	AskNotes(ctx context.Context, req domain.AskRequest) (domain.AskAnswer, error)
 	GenerateAI(ctx context.Context, req domain.AICompletionRequest) (domain.AICompletion, error)
+	// ListShares includes the owner first, followed by explicitly granted access.
 	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
 	ShareNote(ctx context.Context, noteID, email string, role domain.NoteRole) (domain.NoteShare, error)
 	UnshareNote(ctx context.Context, noteID, userID string) error
@@ -43,6 +44,7 @@ type NoteRepository interface {
 	Delete(ctx context.Context, ownerID, id string) error
 	Restore(ctx context.Context, ownerID, id string) (domain.Note, error)
 	PurgeExpired(ctx context.Context, olderThan time.Duration) ([]domain.NoteImageRecord, error)
+	// ListShares includes the owner first, followed by explicitly granted access.
 	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
 	SaveShare(ctx context.Context, noteID string, share domain.NoteShare) error
 	DeleteShare(ctx context.Context, noteID, userID string) error

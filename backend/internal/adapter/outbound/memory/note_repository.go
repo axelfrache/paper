@@ -222,6 +222,16 @@ func (r *NoteRepository) ListShares(_ context.Context, noteID string) ([]domain.
 		out = append(out, share)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Email < out[j].Email })
+	if note, ok := r.notes[noteID]; ok {
+		owner := domain.NoteShare{UserID: note.OwnerID, Role: domain.NoteRoleOwner}
+		for _, user := range r.users {
+			if user.UserID == note.OwnerID {
+				owner.Email, owner.Name = user.Email, user.Name
+				break
+			}
+		}
+		out = append([]domain.NoteShare{owner}, out...)
+	}
 	return out, nil
 }
 

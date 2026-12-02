@@ -61,6 +61,9 @@ func (s *Note) UnshareNote(ctx context.Context, noteID, userID string) error {
 	if err != nil {
 		return err
 	}
+	if userID == note.OwnerID {
+		return domain.NewForbiddenError("The owner cannot be removed from the note.")
+	}
 	if userID != user.ID && !note.Role.CanShare() {
 		return domain.NewForbiddenError("You cannot change who can access this note.")
 	}
