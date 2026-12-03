@@ -183,7 +183,9 @@ export const diagramKinds = { ...baseDiagramKinds, ...systemDiagramKinds } as Re
 const isoCos = 0.866;
 const isoSin = 0.5;
 const isoDepth = 16;
-const diagramMarkerPattern = /^!\[diagram:([A-Za-z0-9_-]+)\]$/;
+// Concurrent live edits of one diagram can leave several markers on its line; they read as one merged diagram.
+const diagramMarkerPattern = /^(?:!\[diagram:[A-Za-z0-9_-]+\])+$/;
+const diagramMarkerPart = /!\[diagram:([A-Za-z0-9_-]+)\]/g;
 
 export function createDefaultDiagram(mode: DiagramMode = "flat"): Diagram {
   if (mode === "iso") {
@@ -266,11 +268,56 @@ export function serializeDiagramMarker(diagram: Diagram) {
 }
 
 export function parseDiagramMarker(line: string): Diagram | null {
-  const match = diagramMarkerPattern.exec(line.trim());
-  if (!match) {
+  const trimmed = line.trim();
+  if (!diagramMarkerPattern.test(trimmed)) {
     return null;
   }
-  return decodeDiagram(match[1]);
+  const diagrams = diagramMarkerParts(trimmed).map(decodeDiagram).filter((diagram) => diagram !== null);
+  return diagrams.length ? mergeDiagrams(undefined, diagrams) : null;
+}
+
+/** The encoded diagrams on a marker line: several when people edited it at the same time. */
+export function diagramMarkerParts(line: string) {
+  return [...line.trim().matchAll(diagramMarkerPart)].map((match) => match[1]);
+}
+
+/**
+ * Three-way merge of concurrent versions of one diagram: per node, edge, group and setting, the last version
+ * that changed it from base wins. Without a base, every element any version has is kept, the last one winning.
+ */
+export function mergeDiagrams(base: Diagram | undefined, versions: Diagram[]): Diagram {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const pick = <T,>(values: T[], original: T) => {
+    const changed = values.filter((value) => !same(value, original));
+    return changed.length ? changed[changed.length - 1] : original;
+  };
+  const list = <T extends { id: string }>(get: (diagram: Diagram) => T[] | undefined) => {
+    const of = (diagram?: Diagram) => new Map((diagram ? get(diagram) ?? [] : []).map((item) => [item.id, item]));
+    const original = of(base);
+    const each = versions.map(of);
+    const ids = new Set([...original.keys(), ...each.flatMap((items) => [...items.keys()])]);
+    return [...ids].flatMap((id) => {
+      const item = pick(each.map((items) => items.get(id)), original.get(id));
+      return item ? [item] : [];
+    });
+  };
+  const settings = (diagram?: Diagram) => {
+    if (!diagram) return undefined;
+    const { nodes: _nodes, edges: _edges, groups: _groups, ...rest } = diagram;
+    return rest;
+  };
+  const nodes = list((diagram) => diagram.nodes);
+  const ids = new Set(nodes.map((node) => node.id));
+  // One person may delete a node another just connected or grouped.
+  const groups = list((diagram) => diagram.groups)
+    .map((group) => ({ ...group, members: group.members.filter((id) => ids.has(id)) }))
+    .filter((group) => group.members.length);
+  return {
+    ...(pick(versions.map(settings), settings(base)) ?? settings(versions[versions.length - 1]))!,
+    nodes,
+    edges: list((diagram) => diagram.edges).filter((edge) => ids.has(edge.from) && ids.has(edge.to)),
+    ...(groups.length ? { groups } : {}),
+  };
 }
 
 export function parseDiagramSource(text: string): Diagram {
