@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/axelfrache/paper/backend/internal/core/port"
@@ -77,4 +79,35 @@ func (s *Live) Awareness(ctx context.Context, noteID string, data []byte, origin
 		return err
 	}
 	return s.store.Awareness(ctx, noteID, data, origin)
+}
+
+// maxMessageLength caps a discussion message, in characters.
+const maxMessageLength = 2000
+
+// Messages lists the discussion of a note; anyone who can open the note can read it.
+func (s *Live) Messages(ctx context.Context, noteID string) ([]domain.NoteMessage, error) {
+	if _, err := s.Open(ctx, noteID); err != nil {
+		return nil, err
+	}
+	return s.store.ListMessages(ctx, noteID)
+}
+
+// PostMessage adds to the discussion; viewers may post too, since talking is not editing.
+func (s *Live) PostMessage(ctx context.Context, noteID, body string) (domain.NoteMessage, error) {
+	if _, err := s.Open(ctx, noteID); err != nil {
+		return domain.NoteMessage{}, err
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return domain.NoteMessage{}, domain.NewInvalidError("A message cannot be empty.")
+	}
+	if utf8.RuneCountInString(body) > maxMessageLength {
+		return domain.NoteMessage{}, domain.NewInvalidError("A message can hold at most 2000 characters.")
+	}
+	user, _ := domain.UserFromContext(ctx)
+	name := user.Name
+	if name == "" {
+		name = user.Email
+	}
+	return s.store.PostMessage(ctx, domain.NoteMessage{NoteID: noteID, AuthorID: user.ID, AuthorName: name, Body: body})
 }

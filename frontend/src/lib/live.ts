@@ -6,6 +6,7 @@ import {
   removeAwarenessStates,
 } from "y-protocols/awareness";
 import type { Caret } from "./markdown/edit";
+import type { NoteMessage } from "../types/note";
 
 export type LiveText = { title: string; content: string };
 export type LivePeer = { clientId: number; name: string; color: string; caret: Caret | null };
@@ -21,6 +22,7 @@ type Message = {
   content?: string;
   role?: string;
   m?: string;
+  chat?: NoteMessage;
 };
 
 export type LiveOptions = {
@@ -31,6 +33,8 @@ export type LiveOptions = {
   onText: (text: LiveText, local: boolean) => void;
   onPeers: (peers: LivePeer[]) => void;
   onStatus?: (status: LiveStatus) => void;
+  /** A discussion message posted by anyone, the local user included. */
+  onMessage?: (message: NoteMessage) => void;
   connect?: (url: string) => WebSocket;
 };
 
@@ -221,6 +225,9 @@ export class LiveNote {
         break;
       case "resync":
         this.send({ t: "sync" });
+        break;
+      case "msg":
+        if (message.chat) this.options.onMessage?.(message.chat);
         break;
     }
   }

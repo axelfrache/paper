@@ -25,6 +25,14 @@ export type NoteShare = {
   pending?: boolean;
 };
 
+export type NoteMessage = {
+  id: number;
+  authorId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+};
+
 export type ShareInvite = {
   noteId: string;
   noteTitle: string;
