@@ -2947,8 +2947,10 @@ span.account-avatar-lg {
   position: absolute;
   z-index: 35;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 320px;
   border: 1px solid var(--line-control);
   border-radius: 8px;
   background: var(--surface-raised);
@@ -2971,13 +2973,42 @@ span.account-avatar-lg {
   }
 }
 
-.link-preview-tooltip a {
-  color: var(--accent);
-  text-decoration: none;
-  white-space: nowrap;
+.link-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+
+.link-preview-card img {
+  width: 100%;
+  max-height: 140px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.link-preview-card strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.link-preview-card p {
+  display: -webkit-box;
+  margin: 0;
   overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.link-preview-url {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--accent);
   text-overflow: ellipsis;
-  max-width: 300px;
+  white-space: nowrap;
 }
 
 .link-preview-tooltip kbd {
@@ -2995,6 +3026,7 @@ span.account-avatar-lg {
 }
 
 .markdown-view {
+  position: relative;
   color: var(--body);
   font-size: 14px;
   line-height: 1.7;
