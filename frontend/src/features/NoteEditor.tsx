@@ -16,6 +16,7 @@ import {
   Undo2,
   Users,
 } from "lucide-react";
+import { downloadNoteMarkdown, printNote } from "../lib/noteExport";
 import { DiagramEditor } from "../components/DiagramEditor";
 import { MarkdownEditor } from "../components/MarkdownEditor";
 import { LocalGraph } from "../components/LocalGraph";
@@ -302,6 +303,8 @@ export function NoteEditor({
         favorite={note.favorite}
         ownerActions={ownsNote(note)}
         onShare={onShare}
+        onExportMarkdown={() => downloadNoteMarkdown(note)}
+        onExportPdf={() => void printNote(note)}
         presence={peers.length ? (
           <div className="live-peers" aria-label={`Also here: ${peers.map((peer) => peer.name).join(", ")}`}>
             {peers.map((peer) => (
@@ -474,6 +477,8 @@ function EditorTopbar({
   disabledNoteActions = false,
   ownerActions = true,
   onShare,
+  onExportMarkdown,
+  onExportPdf,
   presence,
   onToggleFavorite,
   onToggleTheme,
@@ -491,6 +496,8 @@ function EditorTopbar({
   disabledNoteActions?: boolean;
   ownerActions?: boolean;
   onShare?: () => void;
+  onExportMarkdown?: () => void;
+  onExportPdf?: () => void;
   presence?: ReactNode;
   onToggleFavorite: () => void;
   onToggleTheme: () => void;
@@ -602,6 +609,16 @@ function EditorTopbar({
           >
             {favorite ? "Remove favorite" : "Add to favorites"}
           </button> : null}
+          {onExportMarkdown ? (
+            <button role="menuitem" onClick={() => run(onExportMarkdown)}>
+              Export as Markdown
+            </button>
+          ) : null}
+          {onExportPdf ? (
+            <button role="menuitem" onClick={() => run(onExportPdf)}>
+              Export as PDF
+            </button>
+          ) : null}
           <button role="menuitem" onClick={() => run(onSearch)}>
             Search notes
           </button>

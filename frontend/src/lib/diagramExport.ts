@@ -262,7 +262,7 @@ export async function downloadDiagram(
   triggerDownload(blob, exportFileName(title, diagram.mode, format));
 }
 
-function triggerDownload(blob: Blob, filename: string) {
+export function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
