@@ -167,6 +167,25 @@ export function shareNote(
   });
 }
 
+export type UserSuggestion = Pick<NoteShare, "userId" | "name">;
+
+export function searchUsers(query: string) {
+  return request<UserSuggestion[]>(
+    `/api/users/search?q=${encodeURIComponent(query)}`,
+  );
+}
+
+export function shareNoteWithUser(
+  noteId: string,
+  userId: string,
+  role: Exclude<NoteShare["role"], "owner">,
+) {
+  return request<NoteShare>(`/api/notes/${noteId}/shares`, {
+    method: "PUT",
+    body: JSON.stringify({ userId, role }),
+  });
+}
+
 export function unshareNote(noteId: string, userId: string) {
   return request<void>(
     `/api/notes/${noteId}/shares/${encodeURIComponent(userId)}`,
@@ -182,7 +201,9 @@ export function listShareInvites() {
 
 export function answerShareInvite(noteId: string, accept: boolean) {
   const path = `/api/share-invites/${encodeURIComponent(noteId)}`;
-  return request<void>(accept ? `${path}/accept` : path, { method: accept ? "POST" : "DELETE" });
+  return request<void>(accept ? `${path}/accept` : path, {
+    method: accept ? "POST" : "DELETE",
+  });
 }
 
 export function deleteNote(id: string) {

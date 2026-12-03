@@ -65,6 +65,7 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("POST /api/ai/generate", ai(handler.GenerateAI))
 	mux.Handle("POST /api/ai/chat", ai(handler.Chat))
 	mux.Handle("POST /api/ai/chat/title", ai(handler.ChatTitle))
+	mux.Handle("GET /api/users/search", requireAuth(auth, stdhttp.HandlerFunc(handler.SearchUsers)))
 	mux.Handle("POST /api/search", requireAuth(auth, stdhttp.HandlerFunc(handler.SearchNotes)))
 	if live != nil {
 		mux.Handle("GET /api/notes/{id}/live", requireAuth(auth, stdhttp.HandlerFunc(NewLiveHandler(live, auth, allowedOrigins).Serve)))
