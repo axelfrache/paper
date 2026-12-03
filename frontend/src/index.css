@@ -6002,6 +6002,8 @@ span.account-avatar-lg {
 .local-graph { margin: 32px 0 8px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .local-graph h3, .insight-card h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); }
 .local-graph h3 span, .insight-card h3 span { font-weight: 400; color: var(--muted); }
+.local-graph-toggle { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.local-graph-toggle:hover { color: var(--text); }
 .local-graph svg { display: block; width: 100%; height: 200px; }
 .local-graph line { stroke: var(--line-strong); stroke-width: 1; }
 .local-graph-node circle { fill: var(--muted); stroke: var(--panel); stroke-width: 2; }

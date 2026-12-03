@@ -16,6 +16,15 @@ type LocalNode = SimulationNodeDatum & { id: string; depth: 0 | 1 | 2 };
 type LocalLink = SimulationLinkDatum<LocalNode> & { id: string };
 
 const maxNodes = 40;
+const hiddenKey = "paper.localGraphHidden";
+
+function readHidden() {
+  try {
+    return localStorage.getItem(hiddenKey) === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** Notes within two wikilink hops of the open note, laid out by d3-force. */
 export function LocalGraph({
@@ -30,6 +39,15 @@ export function LocalGraph({
   const graph = useMemo(() => buildNoteGraph(notes), [notes]);
   const titles = new Map(notes.map((note) => [note.id, note.title]));
   const [, setFrame] = useState(0);
+  const [hidden, setHidden] = useState(readHidden);
+
+  const toggleHidden = () => {
+    const next = !hidden;
+    setHidden(next);
+    try {
+      localStorage.setItem(hiddenKey, next ? "1" : "0");
+    } catch {}
+  };
 
   // Keyed on the link signature so typing in a note does not restart physics.
   const { nodes, links } = useMemo(() => {
@@ -57,7 +75,7 @@ export function LocalGraph({
   }, [graph.signature, noteId]);
 
   useEffect(() => {
-    if (nodes.length < 2) return;
+    if (hidden || nodes.length < 2) return;
     const sim = forceSimulation(nodes)
       .force(
         "link",
@@ -73,7 +91,7 @@ export function LocalGraph({
     return () => {
       sim.stop();
     };
-  }, [nodes, links]);
+  }, [nodes, links, hidden]);
 
   if (nodes.length < 2) return null;
 
@@ -91,9 +109,17 @@ export function LocalGraph({
   return (
     <section className="local-graph" aria-label="Linked notes">
       <h3>
-        Linked notes <span>{nodes.length - 1}</span>
+        <button
+          type="button"
+          className="local-graph-toggle"
+          aria-expanded={!hidden}
+          title={hidden ? "Show linked notes graph" : "Hide linked notes graph"}
+          onClick={toggleHidden}
+        >
+          {hidden ? "▸" : "▾"} Linked notes <span>{nodes.length - 1}</span>
+        </button>
       </h3>
-      <svg viewBox={`${left} ${top} ${right - left} ${bottom - top}`}>
+      {hidden ? null : <svg viewBox={`${left} ${top} ${right - left} ${bottom - top}`}>
         {links.map((link) => {
           const source = link.source as LocalNode;
           const target = link.target as LocalNode;
@@ -137,7 +163,7 @@ export function LocalGraph({
             </g>
           );
         })}
-      </svg>
+      </svg>}
     </section>
   );
 }
