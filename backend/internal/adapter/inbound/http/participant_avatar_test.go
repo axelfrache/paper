@@ -36,6 +36,10 @@ func TestParticipantAvatarRequiresSharedAccess(t *testing.T) {
 	if _, err := notes.ShareNote(owner, note.ID, "viewer@example.com", domain.NoteRoleViewer); err != nil {
 		t.Fatal(err)
 	}
+	viewer := domain.ContextWithUser(context.Background(), domain.User{ID: "viewer"})
+	if err := notes.AnswerShareInvite(viewer, note.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		caller, target string
 		allowed        bool

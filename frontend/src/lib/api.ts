@@ -9,6 +9,7 @@ import type {
   NoteDraft,
   NoteImage,
   NoteShare,
+  ShareInvite,
 } from "../types/note";
 import type { AuthConfig, AuthUser } from "../types/auth";
 
@@ -173,6 +174,15 @@ export function unshareNote(noteId: string, userId: string) {
       method: "DELETE",
     },
   );
+}
+
+export function listShareInvites() {
+  return request<ShareInvite[]>("/api/share-invites");
+}
+
+export function answerShareInvite(noteId: string, accept: boolean) {
+  const path = `/api/share-invites/${encodeURIComponent(noteId)}`;
+  return request<void>(accept ? `${path}/accept` : path, { method: accept ? "POST" : "DELETE" });
 }
 
 export function deleteNote(id: string) {

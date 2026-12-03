@@ -161,10 +161,25 @@ type noteShareDTO struct {
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	Role      string `json:"role"`
+	Pending   bool   `json:"pending"`
 }
 
 func newNoteShareDTO(share domain.NoteShare) noteShareDTO {
-	return noteShareDTO{UserID: share.UserID, Email: share.Email, Name: share.Name, Role: string(share.Role)}
+	return noteShareDTO{UserID: share.UserID, Email: share.Email, Name: share.Name, Role: string(share.Role), Pending: share.Pending}
+}
+
+type shareInviteDTO struct {
+	NoteID     string    `json:"noteId"`
+	NoteTitle  string    `json:"noteTitle"`
+	OwnerEmail string    `json:"ownerEmail"`
+	OwnerName  string    `json:"ownerName"`
+	Role       string    `json:"role"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+func newShareInviteDTO(invite domain.ShareInvite) shareInviteDTO {
+	return shareInviteDTO{NoteID: invite.NoteID, NoteTitle: invite.NoteTitle, OwnerEmail: invite.OwnerEmail,
+		OwnerName: invite.OwnerName, Role: string(invite.Role), CreatedAt: invite.CreatedAt}
 }
 
 func newNoteParticipantDTO(noteID string, share domain.NoteShare) noteShareDTO {
