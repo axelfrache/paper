@@ -3,6 +3,7 @@ import { tableCells, tableLines } from "./tables";
 import type { CellAlign } from "./tables";
 import { mermaidTitle } from "./mermaid";
 import { defaultTextAlign, readAlign } from "./align";
+import { listLevel } from "./lists";
 import { isDivider } from "./resource";
 import { parseDiagramMarker } from "../diagram";
 export { parseInline, safeHref } from "./inline";
@@ -15,9 +16,9 @@ export type MarkdownBlock =
   | { type: "heading"; level: number; text: string; align?: TextAlign }
   | { type: "paragraph"; text: string; align?: TextAlign }
   | { type: "quote"; text: string; align?: TextAlign }
-  | { type: "ul"; items: string[] }
+  | { type: "ul"; items: string[]; levels?: number[] }
   | { type: "tasks"; items: Array<{ text: string; done: boolean }> }
-  | { type: "ol"; items: string[]; start?: number }
+  | { type: "ol"; items: string[]; start?: number; levels?: number[] }
   | { type: "diagram"; diagram: Diagram }
   | { type: "mermaid"; text: string; title?: string }
   | { type: "code"; text: string; language?: string }
@@ -128,15 +129,18 @@ export function parseBlocks(raw: string): MarkdownBlock[] {
     if (unordered) {
       flushParagraph();
       const items = [unordered[1]];
+      const levels = [listLevel(lines[index].match(/^\s*/)![0])];
       while (index + 1 < lines.length) {
         const next = lines[index + 1].trim().match(/^[-*•]\s+(.+)$/);
         if (!next) {
           break;
         }
         items.push(next[1]);
+        levels.push(listLevel(lines[index + 1].match(/^\s*/)![0]));
         index += 1;
       }
-      blocks.push({ type: "ul", items });
+      const nested = levels.some(Boolean) ? { levels } : {};
+      blocks.push({ type: "ul", items, ...nested });
       continue;
     }
 
@@ -144,16 +148,19 @@ export function parseBlocks(raw: string): MarkdownBlock[] {
     if (ordered) {
       flushParagraph();
       const items = [ordered[1]];
+      const levels = [listLevel(lines[index].match(/^\s*/)![0])];
       while (index + 1 < lines.length) {
         const next = lines[index + 1].trim().match(/^\d+[.)]\s+(.+)$/);
         if (!next) {
           break;
         }
         items.push(next[1]);
+        levels.push(listLevel(lines[index + 1].match(/^\s*/)![0]));
         index += 1;
       }
+      const nested = levels.some(Boolean) ? { levels } : {};
       const start = parseInt(trimmed, 10);
-      blocks.push({ type: "ol", items, ...(start !== 1 ? { start } : {}) });
+      blocks.push({ type: "ol", items, ...(start !== 1 ? { start } : {}), ...nested });
       continue;
     }
 
