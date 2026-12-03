@@ -1,35 +1,6 @@
-import { useState } from "react";
+import { ParticipantAvatar } from "./ParticipantAvatar";
 import { Users } from "lucide-react";
-import type { Note, NoteShare } from "../types/note";
-
-function ParticipantAvatar({ person }: { person: NoteShare }) {
-  const [failedUrl, setFailedUrl] = useState<string>();
-  const name = person.name || person.email || "Paper user";
-  const hue = Array.from(person.userId).reduce(
-    (hash, char) => (hash * 31 + char.charCodeAt(0)) % 360,
-    0,
-  );
-  return (
-    <span
-      className="note-participant-avatar"
-      style={{
-        background: `hsl(${hue} 45% 88%)`,
-        color: `hsl(${hue} 55% 25%)`,
-      }}
-    >
-      {person.avatarUrl && failedUrl !== person.avatarUrl ? (
-        <img
-          src={person.avatarUrl}
-          alt=""
-          loading="lazy"
-          onError={() => setFailedUrl(person.avatarUrl)}
-        />
-      ) : (
-        name.trim().slice(0, 1).toUpperCase()
-      )}
-    </span>
-  );
-}
+import type { Note } from "../types/note";
 
 export function NoteParticipants({
   note,

@@ -305,8 +305,9 @@ export function NoteEditor({
         presence={peers.length ? (
           <div className="live-peers" aria-label={`Also here: ${peers.map((peer) => peer.name).join(", ")}`}>
             {peers.map((peer) => (
-              <span key={peer.clientId} style={{ background: peer.color }} title={peer.name}>
+              <span key={peer.clientId} className="live-peer" style={{ background: peer.color }} tabIndex={0} role="img" aria-label={peer.name}>
                 {peer.name.slice(0, 1).toUpperCase()}
+                <span className="live-peer-label" aria-hidden="true">{peer.name}</span>
               </span>
             ))}
           </div>

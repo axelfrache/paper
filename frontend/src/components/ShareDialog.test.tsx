@@ -221,3 +221,22 @@ it("supports keyboard selection and Escape without changing the role", async () 
   expect(document.activeElement).toBe(trigger);
   expect(host.querySelector("select")).toBeNull();
 });
+
+it("shows owner and member photos and falls back to initials on failure", async () => {
+  api.listShares.mockResolvedValue([
+    { ...owner, avatarUrl: "/owner-avatar" },
+    { ...editor, avatarUrl: "/editor-avatar" },
+  ]);
+  await render();
+  const ownerAvatar = host.querySelector(".share-avatar-owner")!;
+  expect(ownerAvatar.querySelector("img")?.getAttribute("src")).toBe(
+    "/owner-avatar",
+  );
+  expect(host.querySelectorAll(".share-avatar img")).toHaveLength(2);
+  await act(async () =>
+    ownerAvatar.querySelector("img")!.dispatchEvent(new Event("error")),
+  );
+  expect(ownerAvatar.querySelector("img")).toBeNull();
+  expect(ownerAvatar.textContent).toBe("A");
+  expect(host.querySelector('img[src="/editor-avatar"]')).not.toBeNull();
+});

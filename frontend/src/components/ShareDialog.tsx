@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { LockKeyhole, Users, X } from "lucide-react";
+import { ParticipantAvatar } from "./ParticipantAvatar";
 import { Select } from "./Select";
 import { listShares, shareNote, unshareNote } from "../lib/api";
 import { useBackLayer } from "../lib/useBackLayer";
@@ -219,12 +220,7 @@ export function ShareDialog({
                 (owner ? "Note owner" : "Paper user");
               return (
                 <li key={share.userId}>
-                  <div
-                    className={`share-avatar${owner ? " share-avatar-owner" : ""}`}
-                    aria-hidden="true"
-                  >
-                    {name.trim().slice(0, 1).toUpperCase()}
-                  </div>
+                  <ParticipantAvatar person={share} variant="dialog" />
                   <div className="share-person">
                     <strong>
                       {name}
