@@ -1250,6 +1250,25 @@ describe("MarkdownEditor integration", () => {
     expect(getSelectionRange(editorFrom(host))).toEqual({ start: { line: 2, col: 0 }, end: { line: 2, col: 0 } });
   });
 
+  it("inserts a table from /table with the caret in its first cell", () => {
+    const host = mount("Before\n/table\nAfter");
+    const editor = editorFrom(host);
+
+    act(() => {
+      editor.focus();
+      placeCaret(editor, { line: 1, col: 6 });
+      editor.dispatchEvent(new KeyboardEvent("keyup", { key: "e", bubbles: true }));
+    });
+
+    const command = Array.from(host.querySelectorAll<HTMLButtonElement>(".slash-menu-row")).find((button) => button.textContent?.includes("Table"));
+    act(() => {
+      command?.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+    });
+
+    expect(valueFrom(host)).toBe("Before\n| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\nAfter");
+    expect(getSelectionRange(editorFrom(host))).toEqual({ start: { line: 3, col: 2 }, end: { line: 3, col: 2 } });
+  });
+
   it("leaves no line after a divider that ends the note", () => {
     const host = mount("Before\n/divider");
     const editor = editorFrom(host);
