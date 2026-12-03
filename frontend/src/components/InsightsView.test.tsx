@@ -80,4 +80,29 @@ describe("LocalGraph", () => {
     expect(host.innerHTML).toBe("");
     act(() => root.unmount());
   });
+
+  it("hides the graph and remembers the choice", () => {
+    localStorage.removeItem("paper.localGraphHidden");
+    const notes = [
+      note("a", { title: "A", content: "See [[B]]" }),
+      note("b", { title: "B" }),
+    ];
+    const host = document.createElement("div");
+    let root = createRoot(host);
+    act(() => root.render(<LocalGraph notes={notes} noteId="a" onOpenNote={vi.fn()} />));
+    const toggle = host.querySelector<HTMLButtonElement>(".local-graph-toggle")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    act(() => toggle.click());
+    expect(host.querySelector("svg")).toBeNull();
+    expect(localStorage.getItem("paper.localGraphHidden")).toBe("1");
+    act(() => root.unmount());
+
+    root = createRoot(host);
+    act(() => root.render(<LocalGraph notes={notes} noteId="a" onOpenNote={vi.fn()} />));
+    expect(host.querySelector("svg")).toBeNull();
+    act(() => host.querySelector<HTMLButtonElement>(".local-graph-toggle")!.click());
+    expect(host.querySelector("svg")).not.toBeNull();
+    expect(localStorage.getItem("paper.localGraphHidden")).toBe("0");
+    act(() => root.unmount());
+  });
 });
