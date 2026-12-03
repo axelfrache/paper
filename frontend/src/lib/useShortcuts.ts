@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 type ShortcutHandlers = {
   onCommandPalette: () => void;
@@ -16,20 +16,13 @@ type ShortcutHandlers = {
 };
 
 export function useShortcuts(handlers: ShortcutHandlers) {
-  const modifierHeldRef = useRef(false);
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Control" || event.key === "Meta") {
-        modifierHeldRef.current = true;
-      }
-
       if (document.querySelector(".diagram-editor, dialog[open]")) {
         return;
       }
 
       const mod = event.ctrlKey || event.metaKey;
-      const heldMod = mod || modifierHeldRef.current;
       const target = event.target;
       const textInput =
         target instanceof HTMLInputElement ||
@@ -56,7 +49,7 @@ export function useShortcuts(handlers: ShortcutHandlers) {
         handlers.onFocusActiveContent();
       }
 
-      if (heldMod && !textInput && event.key.toLowerCase() === "z") {
+      if (mod && !textInput && event.key.toLowerCase() === "z") {
         event.preventDefault();
         event.stopPropagation();
         if (event.shiftKey) {
@@ -66,7 +59,7 @@ export function useShortcuts(handlers: ShortcutHandlers) {
         }
       }
 
-      if (heldMod && !textInput && event.key.toLowerCase() === "y") {
+      if (mod && !textInput && event.key.toLowerCase() === "y") {
         event.preventDefault();
         event.stopPropagation();
         handlers.onRedo();
@@ -115,23 +108,9 @@ export function useShortcuts(handlers: ShortcutHandlers) {
       }
     };
 
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key === "Control" || event.key === "Meta") {
-        modifierHeldRef.current = event.ctrlKey || event.metaKey;
-      }
-    };
-
-    const onBlur = () => {
-      modifierHeldRef.current = false;
-    };
-
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    window.addEventListener("keyup", onKeyUp, { capture: true });
-    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown, { capture: true });
-      window.removeEventListener("keyup", onKeyUp, { capture: true });
-      window.removeEventListener("blur", onBlur);
     };
   }, [handlers]);
 }
