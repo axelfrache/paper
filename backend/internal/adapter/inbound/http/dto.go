@@ -189,3 +189,15 @@ func newNoteParticipantDTO(noteID string, share domain.NoteShare) noteShareDTO {
 	}
 	return dto
 }
+
+type noteMessageDTO struct {
+	ID         int64     `json:"id"`
+	AuthorID   string    `json:"authorId"`
+	AuthorName string    `json:"authorName"`
+	Body       string    `json:"body"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+func newNoteMessageDTO(m domain.NoteMessage) noteMessageDTO {
+	return noteMessageDTO{ID: m.ID, AuthorID: m.AuthorID, AuthorName: m.AuthorName, Body: m.Body, CreatedAt: m.CreatedAt}
+}

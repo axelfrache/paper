@@ -79,6 +79,16 @@ func TestLiveStoreFansOutAcrossReplicas(t *testing.T) {
 	if event := receive(t, events); event.Kind != "awareness" || string(event.Data) != "cursor" {
 		t.Fatalf("awareness event = %#v", event)
 	}
+	posted, err := replicaA.PostMessage(ctx, domain.NoteMessage{NoteID: note.ID, AuthorID: "owner", AuthorName: "Owner", Body: "hello"})
+	if err != nil || posted.ID == 0 || posted.CreatedAt.IsZero() {
+		t.Fatalf("post = %#v %v", posted, err)
+	}
+	if event := receive(t, events); event.Kind != "message" || event.Message == nil || *event.Message != posted {
+		t.Fatalf("message event = %#v", event)
+	}
+	if messages, err := replicaB.ListMessages(ctx, note.ID); err != nil || len(messages) != 1 || messages[0] != posted {
+		t.Fatalf("messages = %#v %v", messages, err)
+	}
 
 	state, err := replicaB.Load(ctx, note.ID)
 	if err != nil || state.Epoch != "e1" || len(state.Updates) != 2 || state.Seq != seq2 {

@@ -141,6 +141,7 @@ func (r *UserProfileRepository) DeleteAccount(ctx context.Context, userID, sessi
 		`delete from note_images where owner_id = $1`,
 		`delete from notes where owner_id = $1`,
 		`delete from note_shares where user_id = $1`,
+		`delete from note_messages where author_id = $1`,
 		`delete from user_directory where user_id = $1`,
 		`delete from folders where owner_id = $1`,
 		`delete from user_profiles where user_id = $1`,

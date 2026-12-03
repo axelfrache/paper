@@ -8,6 +8,7 @@ import type {
   Note,
   NoteDraft,
   NoteImage,
+  NoteMessage,
   NoteShare,
   ShareInvite,
 } from "../types/note";
@@ -154,6 +155,17 @@ export function updateNote(id: string, draft: NoteDraft) {
 
 export function listShares(noteId: string) {
   return request<NoteShare[]>(`/api/notes/${noteId}/shares`);
+}
+
+export function listMessages(noteId: string) {
+  return request<NoteMessage[]>(`/api/notes/${noteId}/messages`);
+}
+
+export function postMessage(noteId: string, body: string) {
+  return request<NoteMessage>(`/api/notes/${noteId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
 }
 
 export function shareNote(

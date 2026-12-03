@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/axelfrache/paper/backend/internal/core/port"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -150,6 +151,12 @@ func (s *LiveStore) dispatch(ctx context.Context, raw string) {
 			// Compacted or gone: clients reload rather than miss the change.
 			event = port.LiveEvent{Kind: "resync", NoteID: payload.NoteID}
 		}
+	} else if payload.Kind == "message" {
+		message, err := s.message(ctx, payload.Seq)
+		if err != nil {
+			return
+		}
+		event.Message = &message
 	} else if payload.Kind == "init" {
 		event = port.LiveEvent{Kind: "resync", NoteID: payload.NoteID}
 	} else {
@@ -299,6 +306,43 @@ func (s *LiveStore) Awareness(ctx context.Context, noteID string, data []byte, o
 	_, err := s.pool.Exec(ctx, `select pg_notify('`+liveChannel+`', json_build_object('n', $1::text, 'k', 'awareness', 'o', $3::text, 'd', encode($2, 'base64'))::text)`,
 		noteID, data, origin)
 	return err
+}
+
+// liveMessageHistory caps how many past messages a client loads.
+const liveMessageHistory = 200
+
+const messageColumns = `id, note_id, author_id, author_name, body, created_at`
+
+func scanMessage(row pgx.Row) (domain.NoteMessage, error) {
+	var m domain.NoteMessage
+	err := row.Scan(&m.ID, &m.NoteID, &m.AuthorID, &m.AuthorName, &m.Body, &m.CreatedAt)
+	return m, err
+}
+
+func (s *LiveStore) message(ctx context.Context, id int64) (domain.NoteMessage, error) {
+	return scanMessage(s.pool.QueryRow(ctx, `select `+messageColumns+` from note_messages where id = $1`, id))
+}
+
+func (s *LiveStore) ListMessages(ctx context.Context, noteID string) ([]domain.NoteMessage, error) {
+	rows, err := s.pool.Query(ctx, `
+		select * from (select `+messageColumns+` from note_messages where note_id = $1 order by id desc limit $2) m order by id
+	`, noteID, liveMessageHistory)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteMessage, error) { return scanMessage(row) })
+}
+
+// PostMessage notifies only the id: replicas read the message back, so its size is not bound by pg_notify.
+func (s *LiveStore) PostMessage(ctx context.Context, m domain.NoteMessage) (domain.NoteMessage, error) {
+	return scanMessage(s.pool.QueryRow(ctx, `
+		with added as (
+			insert into note_messages (note_id, author_id, author_name, body) values ($1, $2, $3, $4)
+			returning `+messageColumns+`
+		)
+		select `+messageColumns+` from added,
+		lateral (select pg_notify('`+liveChannel+`', json_build_object('n', $1::text, 'k', 'message', 's', added.id)::text)) notified
+	`, m.NoteID, m.AuthorID, m.AuthorName, m.Body))
 }
 
 func (s *LiveStore) purgeIdle(ctx context.Context) error {

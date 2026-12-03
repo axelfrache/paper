@@ -157,6 +157,31 @@ describe("LiveNote", () => {
     expect(bob.state.text.content).toBe("zero one two three");
   });
 
+  it("hands discussion messages to the page", async () => {
+    const server = new FakeServer({ title: "Plan", content: "Hello" });
+    const received: unknown[] = [];
+    const connect = server.connect("viewer");
+    const sockets: FakeSocket[] = [];
+    sessions.push(new LiveNote({
+      noteId: "note-1",
+      user: { id: "carol", name: "Carol" },
+      text: { title: "Plan", content: "Hello" },
+      onText: () => undefined,
+      onPeers: () => undefined,
+      onMessage: (message) => received.push(message),
+      connect: (url) => {
+        const socket = connect(url) as unknown as FakeSocket;
+        sockets.push(socket);
+        return socket as unknown as WebSocket;
+      },
+    }));
+    await settle();
+    const chat = { id: 1, authorId: "alice", authorName: "Alice", body: "Looks good", createdAt: "2026-12-03T10:00:00Z" };
+    sockets[0].deliver({ t: "msg", chat });
+    await settle();
+    expect(received).toEqual([chat]);
+  });
+
   it("undoes only the user's own edits", async () => {
     const server = new FakeServer({ title: "Plan", content: "a" });
     const alice = client(server, "Alice");
