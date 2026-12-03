@@ -232,6 +232,32 @@ func (r *NoteRepository) FindUserByEmail(_ context.Context, email string) (domai
 	return user, nil
 }
 
+func (r *NoteRepository) FindUserByID(_ context.Context, userID string) (domain.NoteShare, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, user := range r.users {
+		if user.UserID == userID {
+			return user, nil
+		}
+	}
+	return domain.NoteShare{}, domain.NewNotFoundError("This Paper user was not found.")
+}
+
+func (r *NoteRepository) SearchUsers(_ context.Context, userID, query string, limit int) ([]domain.NoteShare, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	query = strings.ToLower(query)
+	out := []domain.NoteShare{}
+	for _, user := range r.users {
+		name := strings.ToLower(user.Name)
+		if user.UserID != userID && (strings.HasPrefix(name, query) || strings.Contains(name, " "+query)) {
+			out = append(out, domain.NoteShare{UserID: user.UserID, Name: user.Name})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out[:min(limit, len(out))], nil
+}
+
 func (r *NoteRepository) ListShares(_ context.Context, noteID string) ([]domain.NoteShare, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

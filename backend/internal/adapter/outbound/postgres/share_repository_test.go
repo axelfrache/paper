@@ -38,6 +38,21 @@ func TestNoteSharingQueries(t *testing.T) {
 		}
 	}
 
+	if found, err := notes.FindUserByID(ctx, "editor"); err != nil || found.Email != "editor@Example.com" {
+		t.Fatalf("find by id = %#v, %v", found, err)
+	}
+	suggested, err := notes.SearchUsers(ctx, "owner", "e_", 8)
+	if err != nil || len(suggested) != 0 {
+		t.Fatalf("wildcards must be literal: %#v, %v", suggested, err)
+	}
+	suggested, err = notes.SearchUsers(ctx, "owner", "EDI", 8)
+	if err != nil || len(suggested) != 1 || suggested[0].UserID != "editor" || suggested[0].Email != "" {
+		t.Fatalf("search = %#v, %v", suggested, err)
+	}
+	if suggested, err = notes.SearchUsers(ctx, "owner", "own", 8); err != nil || len(suggested) != 0 {
+		t.Fatalf("search returned the searcher: %#v, %v", suggested, err)
+	}
+
 	pending, err := notes.FindUserByEmail(ctx, "owner@example.com")
 	if err != nil {
 		t.Fatal(err)

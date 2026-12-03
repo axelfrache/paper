@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LockKeyhole, Users, X } from "lucide-react";
 import { ParticipantAvatar } from "./ParticipantAvatar";
 import { Select } from "./Select";
-import { listShares, shareNote, unshareNote } from "../lib/api";
+import {
+  listShares,
+  searchUsers,
+  shareNote,
+  shareNoteWithUser,
+  unshareNote,
+  type UserSuggestion,
+} from "../lib/api";
 import { useBackLayer } from "../lib/useBackLayer";
 import { canShareNote, type Note, type NoteShare } from "../types/note";
 
@@ -45,6 +52,10 @@ export function ShareDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [shares, setShares] = useState<NoteShare[] | null>(null);
   const [email, setEmail] = useState("");
+  const [suggestions, setSuggestions] = useState<UserSuggestion[]>([]);
+  const [active, setActive] = useState(-1);
+  const [picked, setPicked] = useState<UserSuggestion | null>(null);
+  const suggestionsId = useId();
   const [role, setRole] = useState<GrantableRole>("editor");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -80,6 +91,34 @@ export function ShareDialog({
       active = false;
     };
   }, [note.id, retry]);
+
+  // Suggest people by name; emails stay typed in full since search never matches them.
+  useEffect(() => {
+    const query = email.trim();
+    setSuggestions([]);
+    setActive(-1);
+    if (!manage || picked || query.length < 2 || query.includes("@")) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      searchUsers(query).then(
+        (users) => {
+          if (active) setSuggestions(users);
+        },
+        () => {},
+      );
+    }, 200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [email, manage, picked]);
+  const options = suggestions.filter(
+    (user) => !shares?.some((share) => share.userId === user.userId),
+  );
+  const pick = (user: UserSuggestion) => {
+    setPicked(user);
+    setEmail(user.name);
+  };
 
   const sharedChange = useRef(onSharedChange);
   sharedChange.current = onSharedChange;
@@ -149,23 +188,90 @@ export function ShareDialog({
               event.preventDefault();
               if (busy || !shares || !email.trim()) return;
               void run(async () => {
-                upsert(await shareNote(note.id, email.trim(), role));
+                upsert(
+                  await (picked
+                    ? shareNoteWithUser(note.id, picked.userId, role)
+                    : shareNote(note.id, email.trim(), role)),
+                );
                 setEmail("");
+                setPicked(null);
                 setNotice("Access saved. No email was sent.");
               });
             }}
           >
             <label htmlFor="share-email">Give someone access</label>
-            <input
-              id="share-email"
-              type="email"
-              required
-              placeholder="name@example.com"
-              value={email}
-              disabled={busy || !shares}
-              aria-describedby="share-email-help"
-              onChange={(event) => setEmail(event.target.value)}
-            />
+            <div className="share-recipient">
+              <input
+                id="share-email"
+                type="text"
+                required
+                autoComplete="off"
+                placeholder="Name or name@example.com"
+                value={email}
+                disabled={busy || !shares}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={options.length > 0}
+                aria-controls={options.length ? suggestionsId : undefined}
+                aria-activedescendant={
+                  active >= 0 ? `${suggestionsId}-${active}` : undefined
+                }
+                aria-describedby="share-email-help"
+                onChange={(event) => {
+                  setPicked(null);
+                  setEmail(event.target.value);
+                }}
+                onBlur={() => setSuggestions([])}
+                onKeyDown={(event) => {
+                  if (!options.length) return;
+                  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    const step = event.key === "ArrowDown" ? 1 : -1;
+                    setActive(
+                      active < 0 && step < 0
+                        ? options.length - 1
+                        : (active + step + options.length) % options.length,
+                    );
+                  } else if (event.key === "Enter" && active >= 0) {
+                    event.preventDefault();
+                    pick(options[active]);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setSuggestions([]);
+                  }
+                }}
+              />
+              {options.length > 0 && (
+                <div
+                  id={suggestionsId}
+                  role="listbox"
+                  aria-label="Suggested people"
+                  className="paper-select-menu share-suggestions"
+                >
+                  {options.map((user, index) => (
+                    <div
+                      key={user.userId}
+                      id={`${suggestionsId}-${index}`}
+                      role="option"
+                      aria-selected={active === index}
+                      className={`paper-select-option${active === index ? " is-active" : ""}`}
+                      onPointerMove={() => setActive(index)}
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={() => pick(user)}
+                    >
+                      <ParticipantAvatar
+                        person={{ ...user, email: "", role: "viewer" }}
+                        variant="dialog"
+                      />
+                      <span>
+                        <strong>{user.name}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="share-add-controls">
               <Select
                 label="Role"
@@ -187,8 +293,8 @@ export function ShareDialog({
               {roles.find((item) => item.value === role)?.description}
             </p>
             <p id="share-email-help">
-              Use the email of someone who has signed in to this Paper instance.
-              No invitation email is sent.
+              Type a name to pick someone, or the email of anyone who has signed
+              in to this Paper instance. No invitation email is sent.
             </p>
           </form>
         )}
