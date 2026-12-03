@@ -11,6 +11,7 @@ import {
   layoutToDiagramPoint,
   edgeLabelHalo,
   layoutDiagram,
+  mergeDiagrams,
   minGroupPadding,
   parseDiagramMarker,
   parseDiagramSource,
@@ -695,5 +696,24 @@ describe("isometric connection routes", () => {
       expect(Math.abs(Math.hypot(ax - tx, ay - ty) - Math.hypot(cx - tx, cy - ty))).toBeGreaterThan(1);
       expect(diagramToSvgMarkup(diagram)).toContain(`d="${arrow}"`);
     }
+  });
+});
+
+describe("concurrent diagram versions", () => {
+  it("keeps each person's change, a deletion included, and drops edges left dangling", () => {
+    const base = createDefaultDiagram("flat");
+    const removed = { ...base, nodes: base.nodes.filter((node) => node.id !== "n3"), edges: base.edges.filter((edge) => edge.to !== "n3") };
+    const renamed = { ...base, title: "Flow", nodes: base.nodes.map((node) => (node.id === "n1" ? { ...node, label: "Browser" } : node)) };
+    const merged = mergeDiagrams(base, [removed, renamed]);
+    expect(merged.title).toBe("Flow");
+    expect(merged.nodes.map((node) => node.label)).toEqual(["Browser", "API"]);
+    expect(merged.edges.map((edge) => edge.id)).toEqual(["e1"]);
+  });
+
+  it("reads a line holding two concurrent markers as one diagram", () => {
+    const base = createDefaultDiagram("flat");
+    const other = { ...base, nodes: [...base.nodes, { ...base.nodes[0], id: "n9", label: "Extra" }] };
+    const merged = parseDiagramMarker(serializeDiagramMarker(base) + serializeDiagramMarker(other));
+    expect(merged?.nodes.map((node) => node.id)).toEqual(["n1", "n2", "n3", "n9"]);
   });
 });

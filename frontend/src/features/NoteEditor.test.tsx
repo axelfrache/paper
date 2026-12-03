@@ -307,6 +307,18 @@ describe("diagram edits in the note", () => {
     expect(parseDiagramMarker(lines[1])?.nodes[0].label).toBe("Changed in diagram");
   });
 
+  it("shows another person's edit in the open diagram and keeps both", async () => {
+    const editor = setup();
+    const remote = parseDiagramMarker(editor.marker)!;
+    const edited = { ...remote, nodes: remote.nodes.map((node, index) => (index === 1 ? { ...node, label: "Edited elsewhere" } : node)) };
+    editor.changeContent("Intro\n" + serializeDiagramMarker(edited));
+    expect(editor.host.querySelector(".diagram-canvas")?.textContent).toContain("Edited elsewhere");
+    await editor.close();
+    const labels = parseDiagramMarker(editor.content().split("\n")[1])?.nodes.map((node) => node.label);
+    expect(labels?.[0]).toBe("Changed in diagram");
+    expect(labels?.[1]).toBe("Edited elsewhere");
+  });
+
   it("keeps the editor open rather than overwriting a replacement block", async () => {
     const editor = setup();
     const other = serializeDiagramMarker(createDefaultDiagram("iso"));

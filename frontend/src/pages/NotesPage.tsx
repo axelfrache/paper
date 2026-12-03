@@ -1199,6 +1199,7 @@ export function NotesPage({
           onShare={() => setShareOpen(true)}
           peers={peers}
           onCaretChange={(caret) => liveRef.current?.session.setCaret(caret)}
+          onDiagramPresence={(diagram) => liveRef.current?.session.setDiagram(diagram)}
           onSearch={() => openPalette("search")}
           onToggleTheme={toggleTheme}
           onFocusNoteList={focusActiveNoteCard}
