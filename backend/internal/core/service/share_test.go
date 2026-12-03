@@ -26,8 +26,51 @@ func shareFixture(t *testing.T) (*Note, *memory.NoteRepository, map[string]conte
 		if _, err := svc.ShareNote(ctxs["owner"], note.ID, " "+user+"@EXAMPLE.com", role); err != nil {
 			t.Fatalf("share with %s: %v", user, err)
 		}
+		if err := svc.AnswerShareInvite(ctxs[user], note.ID, true); err != nil {
+			t.Fatalf("%s accept: %v", user, err)
+		}
 	}
 	return svc, repo, ctxs, note
+}
+
+func TestShareInvitesNeedAcceptance(t *testing.T) {
+	svc, _, ctxs, note := shareFixture(t)
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "stranger@example.com", domain.NoteRoleEditor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetNote(ctxs["stranger"], note.ID); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("pending invite opened the note: %v", err)
+	}
+	invites, err := svc.ListShareInvites(ctxs["stranger"])
+	if err != nil || len(invites) != 1 || invites[0].NoteTitle != "Plan" || invites[0].OwnerEmail != "owner@example.com" {
+		t.Fatalf("invites = %#v, %v", invites, err)
+	}
+	shares, _ := svc.ListShares(ctxs["owner"], note.ID)
+	pending := 0
+	for _, share := range shares {
+		if share.Pending {
+			pending++
+		}
+	}
+	if pending != 1 {
+		t.Fatalf("owner sees %d pending shares, want 1", pending)
+	}
+	// Changing the role of an accepted share must not reset it to pending.
+	if _, err := svc.ShareNote(ctxs["owner"], note.ID, "viewer@example.com", domain.NoteRoleEditor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetNote(ctxs["viewer"], note.ID); err != nil {
+		t.Fatalf("role change revoked access: %v", err)
+	}
+	if err := svc.AnswerShareInvite(ctxs["stranger"], note.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if invites, _ := svc.ListShareInvites(ctxs["stranger"]); len(invites) != 0 {
+		t.Fatalf("declined invite still listed: %#v", invites)
+	}
+	if err := svc.AnswerShareInvite(ctxs["stranger"], note.ID, true); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("accepting a declined invite: %v", err)
+	}
 }
 
 func isKind(err error, kind domain.ErrorKind) bool {

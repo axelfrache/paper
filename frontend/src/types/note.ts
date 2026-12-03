@@ -22,6 +22,16 @@ export type NoteShare = {
   email: string;
   name: string;
   role: NoteRole;
+  pending?: boolean;
+};
+
+export type ShareInvite = {
+  noteId: string;
+  noteTitle: string;
+  ownerEmail: string;
+  ownerName: string;
+  role: Exclude<NoteRole, "owner">;
+  createdAt: string;
 };
 
 export const canEditNote = (note: Pick<Note, "role">) => note.role !== "viewer";

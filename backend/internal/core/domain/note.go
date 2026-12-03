@@ -51,6 +51,18 @@ type NoteShare struct {
 	Email     string
 	Name      string
 	Role      NoteRole
+	// Pending is true until the invited user accepts the share.
+	Pending bool
+}
+
+// ShareInvite is a share waiting for the invited user's answer.
+type ShareInvite struct {
+	NoteID     string
+	NoteTitle  string
+	OwnerEmail string
+	OwnerName  string
+	Role       NoteRole
+	CreatedAt  time.Time
 }
 
 type NoteDraft struct {

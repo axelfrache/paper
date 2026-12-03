@@ -81,7 +81,7 @@ func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft d
 		set title = $2, content = $3, tags = $4, updated_at = $6,
 			favorite = case when n.owner_id = $7 then $5 else n.favorite end
 		where n.id = $1 and n.deleted_at is null and (n.owner_id = $7 or exists (
-			select 1 from note_shares s where s.note_id = n.id and s.user_id = $7 and s.role in ('editor', 'collaborator')))
+			select 1 from note_shares s where s.note_id = n.id and s.user_id = $7 and s.accepted and s.role in ('editor', 'collaborator')))
 	`, id, draft.Title, draft.Content, tags, draft.Favorite, now, ownerID)
 	if err != nil {
 		return domain.Note{}, err
@@ -97,14 +97,14 @@ const noteColumns = `n.id, n.title, n.content, n.tags, (n.favorite and n.owner_i
 	case when n.owner_id = $1 then n.folder_id end, n.owner_id, coalesce(s.role, 'owner'),
 	exists (select 1 from note_shares x where x.note_id = n.id),
 	coalesce((select json_agg(json_build_object('UserID', a.user_id, 'Name', coalesce(nullif(p.display_name, ''), d.display_name, ''),
-		'Email', coalesce(d.email, ''), 'Role', a.role, 'HasAvatar', coalesce(p.avatar_key <> '', false)) order by a.position, a.user_id)
-		from (select n.owner_id as user_id, 'owner' as role, 0 as position
-			union all select x.user_id, x.role, 1 from note_shares x where x.note_id = n.id) a
+		'Email', coalesce(d.email, ''), 'Role', a.role, 'HasAvatar', coalesce(p.avatar_key <> '', false), 'Pending', a.pending) order by a.position, a.user_id)
+		from (select n.owner_id as user_id, 'owner' as role, false as pending, 0 as position
+			union all select x.user_id, x.role, not x.accepted, 1 from note_shares x where x.note_id = n.id) a
 		left join user_directory d on d.user_id = a.user_id
 		left join user_profiles p on p.user_id = a.user_id
 		where exists (select 1 from note_shares x where x.note_id = n.id)), '[]'::json)`
 
-const noteAccess = `from notes n left join note_shares s on s.note_id = n.id and s.user_id = $1
+const noteAccess = `from notes n left join note_shares s on s.note_id = n.id and s.user_id = $1 and s.accepted
 	where n.deleted_at is null and (n.owner_id = $1 or s.user_id is not null)`
 
 func (r *NoteRepository) GetByID(ctx context.Context, userID, id string) (domain.Note, error) {
@@ -135,11 +135,11 @@ func (r *NoteRepository) List(ctx context.Context, userID string) ([]domain.Note
 
 func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error) {
 	rows, err := r.pool.Query(ctx, `
-		select access.user_id, coalesce(d.email, ''), coalesce(nullif(p.display_name, ''), d.display_name, ''), access.role, coalesce(p.avatar_key <> '', false)
+		select access.user_id, coalesce(d.email, ''), coalesce(nullif(p.display_name, ''), d.display_name, ''), access.role, coalesce(p.avatar_key <> '', false), access.pending
 		from (
-			select owner_id as user_id, 'owner' as role, 0 as position, created_at from notes where id = $1
+			select owner_id as user_id, 'owner' as role, false as pending, 0 as position, created_at from notes where id = $1
 			union all
-			select user_id, role, 1 as position, created_at from note_shares where note_id = $1
+			select user_id, role, not accepted, 1 as position, created_at from note_shares where note_id = $1
 		) access
 		left join user_directory d on d.user_id = access.user_id
 		left join user_profiles p on p.user_id = access.user_id
@@ -150,17 +150,47 @@ func (r *NoteRepository) ListShares(ctx context.Context, noteID string) ([]domai
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
 		var share domain.NoteShare
-		err := row.Scan(&share.UserID, &share.Email, &share.Name, &share.Role, &share.HasAvatar)
+		err := row.Scan(&share.UserID, &share.Email, &share.Name, &share.Role, &share.HasAvatar, &share.Pending)
 		return share, err
 	})
 }
 
 func (r *NoteRepository) SaveShare(ctx context.Context, noteID string, share domain.NoteShare) error {
 	_, err := r.pool.Exec(ctx, `
-		insert into note_shares (note_id, user_id, role, created_at) values ($1, $2, $3, now())
+		insert into note_shares (note_id, user_id, role, created_at, accepted) values ($1, $2, $3, now(), not $4)
 		on conflict (note_id, user_id) do update set role = excluded.role
-	`, noteID, share.UserID, share.Role)
+	`, noteID, share.UserID, share.Role, share.Pending)
 	return err
+}
+
+func (r *NoteRepository) ListInvites(ctx context.Context, userID string) ([]domain.ShareInvite, error) {
+	rows, err := r.pool.Query(ctx, `
+		select n.id, n.title, coalesce(d.email, ''), coalesce(d.display_name, ''), s.role, s.created_at
+		from note_shares s
+		join notes n on n.id = s.note_id and n.deleted_at is null
+		left join user_directory d on d.user_id = n.owner_id
+		where s.user_id = $1 and not s.accepted
+		order by s.created_at desc
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ShareInvite, error) {
+		var invite domain.ShareInvite
+		err := row.Scan(&invite.NoteID, &invite.NoteTitle, &invite.OwnerEmail, &invite.OwnerName, &invite.Role, &invite.CreatedAt)
+		return invite, err
+	})
+}
+
+func (r *NoteRepository) AcceptShare(ctx context.Context, noteID, userID string) error {
+	command, err := r.pool.Exec(ctx, `update note_shares set accepted = true where note_id = $1 and user_id = $2`, noteID, userID)
+	if err != nil {
+		return err
+	}
+	if command.RowsAffected() == 0 {
+		return domain.NewNotFoundError("This invitation no longer exists.")
+	}
+	return nil
 }
 
 func (r *NoteRepository) DeleteShare(ctx context.Context, noteID, userID string) error {
@@ -279,7 +309,7 @@ func (r *NoteRepository) GetImage(ctx context.Context, ownerID, imageID string) 
 		from note_images i
 		where i.id = $1 and (i.owner_id = $2 or exists (
 			select 1 from note_shares s join notes n on n.id = s.note_id
-			where s.note_id = i.note_id and s.user_id = $2 and n.deleted_at is null))
+			where s.note_id = i.note_id and s.user_id = $2 and s.accepted and n.deleted_at is null))
 	`, imageID, ownerID).Scan(&image.ID, &image.NoteID, &image.OwnerID, &image.StorageKey,
 		&image.Name, &image.ContentType, &image.Size)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -349,6 +379,8 @@ func (r *NoteRepository) migrate(ctx context.Context, legacyOwnerID string) erro
 		`alter table notes add column if not exists deleted_at timestamptz`,
 		`create table if not exists note_shares (note_id text not null references notes(id) on delete cascade, user_id text not null, role text not null check (role in ('viewer', 'editor', 'collaborator')), created_at timestamptz not null, primary key (note_id, user_id))`,
 		`create index if not exists note_shares_user_idx on note_shares(user_id)`,
+		// Shares made before invitations existed stay accepted.
+		`alter table note_shares add column if not exists accepted boolean not null default true`,
 		userDirectoryTable)
 	for _, statement := range statements[:2] {
 		if _, err := tx.Exec(ctx, statement); err != nil {

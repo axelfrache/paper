@@ -44,7 +44,17 @@ func (s *Note) ShareNote(ctx context.Context, noteID, email string, role domain.
 	if target.UserID == note.OwnerID {
 		return domain.NoteShare{}, domain.NewInvalidError("The owner already has access to this note.")
 	}
-	target.Role = role
+	existing, err := s.repo.ListShares(ctx, noteID)
+	if err != nil {
+		return domain.NoteShare{}, err
+	}
+	// A new share waits for the invitee; changing the role of an existing one keeps its state.
+	target.Role, target.Pending = role, true
+	for _, share := range existing {
+		if share.UserID == target.UserID {
+			target.Pending = share.Pending
+		}
+	}
 	if err := s.repo.SaveShare(ctx, noteID, target); err != nil {
 		return domain.NoteShare{}, err
 	}
@@ -68,4 +78,24 @@ func (s *Note) UnshareNote(ctx context.Context, noteID, userID string) error {
 		return domain.NewForbiddenError("You cannot change who can access this note.")
 	}
 	return s.repo.DeleteShare(ctx, noteID, userID)
+}
+
+func (s *Note) ListShareInvites(ctx context.Context) ([]domain.ShareInvite, error) {
+	user, err := domain.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.ListInvites(ctx, user.ID)
+}
+
+// AnswerShareInvite accepts a pending share or declines it, which removes it.
+func (s *Note) AnswerShareInvite(ctx context.Context, noteID string, accept bool) error {
+	user, err := domain.RequireUser(ctx)
+	if err != nil {
+		return err
+	}
+	if accept {
+		return s.repo.AcceptShare(ctx, noteID, user.ID)
+	}
+	return s.repo.DeleteShare(ctx, noteID, user.ID)
 }

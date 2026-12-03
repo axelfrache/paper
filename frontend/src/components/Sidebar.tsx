@@ -6,6 +6,7 @@ import type { Note } from "../types/note";
 import type { AuthUser } from "../types/auth";
 import { AccountMenu } from "./AccountMenu";
 import { ShortcutsHelp } from "./ShortcutsDialog";
+import { NotificationBell } from "./NotificationBell";
 
 export type ViewKey = "all" | "recent" | "favorites" | "tasks" | "graph" | "insights";
 
@@ -23,6 +24,8 @@ type SidebarProps = {
   user: AuthUser;
   authProvider: "local" | "oidc" | "dev";
   onLogout: () => Promise<void>;
+  onInviteAccepted: (noteId: string) => void;
+  onInviteCountChange: (count: number) => void;
   onResizeStart: (event: PointerEvent<HTMLDivElement>) => void;
   onResizeBy: (delta: number) => void;
 };
@@ -36,7 +39,7 @@ const viewDefs: Array<{ key: ViewKey; label: string; icon: LucideIcon }> = [
   { key: "insights", label: "Insights", icon: ChartColumn },
 ];
 
-export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, hidden, onViewChange, onToggleTag, onNew, onToggleCollapse, user, authProvider, onLogout, onResizeStart, onResizeBy }: SidebarProps) {
+export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, hidden, onViewChange, onToggleTag, onNew, onToggleCollapse, user, authProvider, onLogout, onInviteAccepted, onInviteCountChange, onResizeStart, onResizeBy }: SidebarProps) {
   const tagCounts = tagCountsFor(notes);
 
   return (
@@ -44,6 +47,7 @@ export function Sidebar({ foldersSlot, folderSelected, notes, view, activeTags, 
       <div className="brand">
         <img className="brand-lockup brand-lockup-light" src="/paper-lockup.svg" alt="Paper" />
         <img className="brand-lockup brand-lockup-dark" src="/paper-lockup-dark.svg" alt="Paper" />
+        <NotificationBell onAccepted={onInviteAccepted} onCountChange={onInviteCountChange} />
         <button className="collapse-button" onClick={onToggleCollapse} aria-label="Collapse navigation">
           <PanelLeftClose size={15} strokeWidth={1.9} />
         </button>

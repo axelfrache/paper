@@ -38,6 +38,38 @@ func TestNoteSharingQueries(t *testing.T) {
 		}
 	}
 
+	pending, err := notes.FindUserByEmail(ctx, "owner@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := notes.Create(ctx, "viewer", domain.NoteDraft{Title: "Draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending.Role, pending.Pending = domain.NoteRoleEditor, true
+	if err := notes.SaveShare(ctx, other.ID, pending); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notes.GetByID(ctx, "owner", other.ID); err == nil {
+		t.Fatal("pending share opened the note")
+	}
+	invites, err := notes.ListInvites(ctx, "owner")
+	if err != nil || len(invites) != 1 || invites[0].NoteTitle != "Draft" || invites[0].OwnerEmail != "viewer@Example.com" {
+		t.Fatalf("invites = %#v, %v", invites, err)
+	}
+	if err := notes.AcceptShare(ctx, other.ID, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := notes.GetByID(ctx, "owner", other.ID); err != nil {
+		t.Fatalf("accepted share: %v", err)
+	}
+	if err := notes.DeleteShare(ctx, other.ID, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := notes.Delete(ctx, "viewer", other.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	listed, err := notes.List(ctx, "viewer")
 	if err != nil || len(listed) != 1 || listed[0].Role != domain.NoteRoleViewer || listed[0].Favorite || listed[0].OwnerID != "owner" || !listed[0].Shared || len(listed[0].Participants) != 3 || listed[0].Participants[0].UserID != "owner" {
 		t.Fatalf("viewer list = %#v, %v", listed, err)

@@ -29,6 +29,8 @@ type NoteService interface {
 	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
 	ShareNote(ctx context.Context, noteID, email string, role domain.NoteRole) (domain.NoteShare, error)
 	UnshareNote(ctx context.Context, noteID, userID string) error
+	ListShareInvites(ctx context.Context) ([]domain.ShareInvite, error)
+	AnswerShareInvite(ctx context.Context, noteID string, accept bool) error
 }
 
 type NoteRepository interface {
@@ -48,6 +50,9 @@ type NoteRepository interface {
 	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
 	SaveShare(ctx context.Context, noteID string, share domain.NoteShare) error
 	DeleteShare(ctx context.Context, noteID, userID string) error
+	// ListInvites returns the shares userID has not accepted yet; pending shares grant no access.
+	ListInvites(ctx context.Context, userID string) ([]domain.ShareInvite, error)
+	AcceptShare(ctx context.Context, noteID, userID string) error
 	// FindUserByEmail resolves a Paper user who has signed in at least once.
 	FindUserByEmail(ctx context.Context, email string) (domain.NoteShare, error)
 }

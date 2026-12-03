@@ -139,6 +139,35 @@ func (h *Handler) UnshareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
+func (h *Handler) ListShareInvites(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	invites, err := h.service.ListShareInvites(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]shareInviteDTO, 0, len(invites))
+	for _, invite := range invites {
+		out = append(out, newShareInviteDTO(invite))
+	}
+	writeJSON(w, stdhttp.StatusOK, out)
+}
+
+func (h *Handler) AcceptShareInvite(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	h.answerShareInvite(w, r, true)
+}
+
+func (h *Handler) DeclineShareInvite(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	h.answerShareInvite(w, r, false)
+}
+
+func (h *Handler) answerShareInvite(w stdhttp.ResponseWriter, r *stdhttp.Request, accept bool) {
+	if err := h.service.AnswerShareInvite(r.Context(), r.PathValue("id"), accept); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
 func (h *Handler) AssistNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var dto assistRequestDTO
 	if err := decodeJSON(w, r, &dto); err != nil {

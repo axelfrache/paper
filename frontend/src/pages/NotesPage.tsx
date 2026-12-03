@@ -131,6 +131,7 @@ export function NotesPage({
     useState<ContentFocusRequest | null>(null);
   const [noteCardFocusRequest, setNoteCardFocusRequest] = useState(0);
   const [toast, setToast] = useState("");
+  const [inviteCount, setInviteCount] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [online, setOnline] = useState(navigator.onLine);
   const [saveQueue] = useState(() => new AutosaveQueue<NoteDraft>((id, draft) => updateNote(id, draft), setSaveState));
@@ -971,7 +972,10 @@ export function NotesPage({
   } as CSSProperties;
 
   return (
-    <div className={`app-shell mobile-${mobilePane}${listHidden ? " editor-focused" : ""}`} style={shellStyle}>
+    <div
+      className={`app-shell mobile-${mobilePane}${listHidden ? " editor-focused" : ""}${inviteCount ? " has-invites" : ""}`}
+      style={shellStyle}
+    >
       <Sidebar
         foldersSlot={
           <FolderNav
@@ -1018,6 +1022,18 @@ export function NotesPage({
         user={user}
         authProvider={authProvider}
         onLogout={async () => { await prepareNavigation(); clearThreads(user.id); await onLogout(); }}
+        onInviteCountChange={setInviteCount}
+        onInviteAccepted={(noteId) =>
+          void listNotes()
+            .then((next) => {
+              const accepted = next.find((note) => note.id === noteId);
+              if (!accepted) return;
+              // Add only the new note so unsaved local edits of other notes stay intact.
+              setNotes((current) => (current.some((note) => note.id === noteId) ? current : [accepted, ...current]));
+              selectNote(accepted);
+            })
+            .catch(() => flash("Could not load notes"))
+        }
         onResizeStart={(event) => startColumnResize("navigation", event)}
         onResizeBy={(delta) =>
           setColumnWidth("navigation", navigationWidth + delta)

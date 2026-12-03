@@ -227,6 +227,7 @@ export function ShareDialog({
                       {isSelf && <span> (you)</span>}
                     </strong>
                     {share.email && <small>{share.email}</small>}
+                    {share.pending && <small>Invitation pending</small>}
                     <small>
                       {owner
                         ? "Owns this note and manages access."

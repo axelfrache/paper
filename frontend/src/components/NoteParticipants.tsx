@@ -15,7 +15,7 @@ export function NoteParticipants({
 }) {
   if (!note.shared && (!note.role || note.role === "owner")) return null;
   const people = (note.participants ?? []).filter(
-    (person) => person.userId !== currentUserId,
+    (person) => person.userId !== currentUserId && !person.pending,
   );
   const names = people
     .map((person) => person.name || person.email || "Paper user")

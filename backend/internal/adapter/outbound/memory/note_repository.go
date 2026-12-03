@@ -116,7 +116,9 @@ func (r *NoteRepository) view(note domain.Note, userID string) domain.Note {
 		note.Role = domain.NoteRoleOwner
 		return note
 	}
-	note.Role = r.shares[note.ID][userID].Role
+	if share := r.shares[note.ID][userID]; !share.Pending {
+		note.Role = share.Role
+	}
 	note.FolderID = nil
 	note.Favorite = false
 	return note
@@ -205,7 +207,8 @@ func (r *NoteRepository) GetImage(_ context.Context, ownerID, imageID string) (d
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	image, ok := r.images[imageID]
-	_, shared := r.shares[image.NoteID][ownerID]
+	share, shared := r.shares[image.NoteID][ownerID]
+	shared = shared && !share.Pending
 	if !ok || (image.OwnerID != ownerID && (!shared || r.isDeleted(image.NoteID))) {
 		return domain.NoteImageRecord{}, domain.NewNotFoundError("Image was not found.")
 	}
@@ -256,7 +259,44 @@ func (r *NoteRepository) SaveShare(_ context.Context, noteID string, share domai
 	if r.shares[noteID] == nil {
 		r.shares[noteID] = make(map[string]domain.NoteShare)
 	}
+	if old, ok := r.shares[noteID][share.UserID]; ok {
+		share.Pending = old.Pending
+	}
 	r.shares[noteID][share.UserID] = share
+	return nil
+}
+
+func (r *NoteRepository) ListInvites(_ context.Context, userID string) ([]domain.ShareInvite, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]domain.ShareInvite, 0)
+	for noteID, shares := range r.shares {
+		share, ok := shares[userID]
+		if !ok || !share.Pending || r.isDeleted(noteID) {
+			continue
+		}
+		note := r.notes[noteID]
+		invite := domain.ShareInvite{NoteID: noteID, NoteTitle: note.Title, Role: share.Role}
+		for _, user := range r.users {
+			if user.UserID == note.OwnerID {
+				invite.OwnerEmail, invite.OwnerName = user.Email, user.Name
+			}
+		}
+		out = append(out, invite)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].NoteID < out[j].NoteID })
+	return out, nil
+}
+
+func (r *NoteRepository) AcceptShare(_ context.Context, noteID, userID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	share, ok := r.shares[noteID][userID]
+	if !ok {
+		return domain.NewNotFoundError("This invitation no longer exists.")
+	}
+	share.Pending = false
+	r.shares[noteID][userID] = share
 	return nil
 }
 
