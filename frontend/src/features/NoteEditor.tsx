@@ -381,7 +381,14 @@ export function NoteEditor({
                 }
               }}
               placeholder="add tag"
+              list="tag-suggestions"
             />}
+            {readOnly ? null : <datalist id="tag-suggestions">
+              {[...new Set(notes.flatMap((item) => item.tags))]
+                .filter((tag) => !note.tags.includes(tag))
+                .sort()
+                .map((tag) => <option key={tag} value={tag} />)}
+            </datalist>}
           </div>
 
           {readOnly ? (
