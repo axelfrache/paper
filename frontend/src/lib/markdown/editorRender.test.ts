@@ -77,6 +77,15 @@ describe("editable markdown renderer", () => {
     expect(readSource(host as HTMLDivElement)).toBe("- Item");
   });
 
+  it("varies list markers with nesting depth", () => {
+    const decos = (source: string) =>
+      [...render(renderEditableMarkdown(source, -1)).querySelectorAll("[data-line] > [data-deco='1']")].map((node) => node.textContent);
+
+    expect(decos("- A\n  - B\n    - C")).toEqual(["•", "◦", "▪"]);
+    expect(decos("2. A\n  2. B\n    2) C")).toEqual(["2.", "b.", "ii)"]);
+    expect(readSource(render(renderEditableMarkdown("  2. B", 0)) as HTMLDivElement)).toBe("  2. B");
+  });
+
   it("reveals a link's href while its line is active, so it stays editable", () => {
     const host = render(renderEditableMarkdown("[Paper](https://)", 0));
     const line = host.querySelector("[data-line='0']");

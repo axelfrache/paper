@@ -211,6 +211,15 @@ describe("markdown rendering parser", () => {
     ]);
   });
 
+  it("keeps nesting levels on list items", () => {
+    expect(parseBlocks("1. Alpha\n  1. Sub\n    1. Deep\n2. Beta")).toEqual([
+      { type: "ol", items: ["Alpha", "Sub", "Deep", "Beta"], levels: [0, 1, 2, 0] },
+    ]);
+    expect(parseBlocks("- Alpha\n  - Sub")).toEqual([
+      { type: "ul", items: ["Alpha", "Sub"], levels: [0, 1] },
+    ]);
+  });
+
   it("parses quotes", () => {
     expect(parseBlocks("> quoted text")).toEqual([
       { type: "quote", text: "quoted text" },

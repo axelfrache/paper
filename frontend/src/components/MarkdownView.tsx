@@ -1,4 +1,5 @@
 import { readAlign } from "../lib/markdown/align";
+import { bulletStyle, orderedStyle } from "../lib/markdown/lists";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
@@ -90,10 +91,11 @@ function renderBlock(block: MarkdownBlock, index: number) {
     );
   }
   if (block.type === "ol") {
+    const numbers = block.levels && itemNumbers(block.levels, block.start ?? 1);
     return (
       <ol key={index} start={block.start}>
         {block.items.map((item, itemIndex) => (
-          <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align }}>{renderInline(readAlign(item).text)}</li>
+          <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align, ...nestedItemStyle(block.levels?.[itemIndex], orderedStyle) }} value={numbers?.[itemIndex]}>{renderInline(readAlign(item).text)}</li>
         ))}
       </ol>
     );
@@ -113,7 +115,7 @@ function renderBlock(block: MarkdownBlock, index: number) {
   return (
     <ul key={index}>
       {block.items.map((item, itemIndex) => (
-        <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align }}>{renderInline(readAlign(item).text)}</li>
+        <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align, ...nestedItemStyle(block.levels?.[itemIndex], bulletStyle) }}>{renderInline(readAlign(item).text)}</li>
       ))}
     </ul>
   );
@@ -176,4 +178,19 @@ function renderInlineNode(node: MarkdownInline, index: number): ReactNode {
       {node.text.map(renderInlineNode)}
     </a>
   );
+}
+
+/** Nested items stay in one flat list, so depth is drawn per item: indent plus the level's marker style. */
+function nestedItemStyle(level: number | undefined, style: (level: number) => string) {
+  return level === undefined ? {} : { marginLeft: `${level * 1.5}em`, listStyleType: style(level) };
+}
+
+/** Numbers restart at 1 under each parent, like the editor's source numbering. */
+function itemNumbers(levels: number[], start: number) {
+  const counters: number[] = [];
+  return levels.map((level) => {
+    counters.length = level + 1;
+    counters[level] = (counters[level] ?? (level ? 0 : start - 1)) + 1;
+    return counters[level];
+  });
 }
