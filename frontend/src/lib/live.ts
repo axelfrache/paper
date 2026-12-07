@@ -6,9 +6,12 @@ import {
   removeAwarenessStates,
 } from "y-protocols/awareness";
 import type { Caret } from "./markdown/edit";
+import { isDiagramMarker } from "./diagram";
 
 export type LiveText = { title: string; content: string };
-export type LivePeer = { clientId: number; name: string; color: string; caret: Caret | null };
+export type LivePoint = { x: number; y: number };
+/** diagram is set while the peer has the diagram at its caret line open; pointer is where it points on the canvas. */
+export type LivePeer = { clientId: number; name: string; color: string; caret: Caret | null; diagram: { pointer: LivePoint | null } | null };
 export type LiveStatus = "connecting" | "live" | "offline";
 
 type Message = {
@@ -99,6 +102,11 @@ export class LiveNote {
     this.awareness.setLocalStateField("cursor", cursor);
   }
 
+  /** Shares that the diagram at the caret line is open, and where the pointer is on it; null when closed. */
+  setDiagram(diagram: { pointer: LivePoint | null } | null) {
+    this.awareness.setLocalStateField("diagram", diagram);
+  }
+
   /** Undo and redo only touch this user's own edits. Returns false when there is nothing to do. */
   undo() {
     return this.canEdit && this.undoManager.undo() !== null;
@@ -147,7 +155,10 @@ export class LiveNote {
       }
       for (const id of [...added, ...updated, ...removed]) this.queueCursor(id);
     });
-    this.awareness.on("change", () => this.emitPeers());
+    // Our own pointer moves need no re-render: only others are shown.
+    this.awareness.on("change", ({ added, updated, removed }: AwarenessChange) => {
+      if ([...added, ...updated, ...removed].some((id) => id !== doc.clientID)) this.emitPeers();
+    });
   }
 
   private open() {
@@ -310,7 +321,7 @@ export class LiveNote {
         const position = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(state.cursor), this.doc);
         if (position) caret = caretAt(this.text.content, position.index);
       }
-      peers.push({ clientId, name: state.user.name, color: state.user.color, caret });
+      peers.push({ clientId, name: state.user.name, color: state.user.color, caret, diagram: state.diagram ?? null });
     });
     this.options.onPeers(peers);
   }
@@ -333,6 +344,19 @@ export function applyDiff(text: Y.Text, after: string) {
   while (oldEnd > start && newEnd > start && before[oldEnd - 1] === after[newEnd - 1]) {
     oldEnd--;
     newEnd--;
+  }
+  // A diagram marker is one encoded blob: rewrite its whole line, so concurrent edits leave two whole markers, never a corrupt mix.
+  const lineAt = (index: number) => {
+    const from = before.lastIndexOf("\n", index - 1) + 1;
+    const to = before.indexOf("\n", index);
+    return { from, to: to < 0 ? before.length : to };
+  };
+  const first = lineAt(start);
+  if (isDiagramMarker(before.slice(first.from, first.to))) start = first.from;
+  const last = lineAt(Math.max(start, oldEnd - 1));
+  if (last.to > oldEnd && isDiagramMarker(before.slice(last.from, last.to))) {
+    newEnd += last.to - oldEnd;
+    oldEnd = last.to;
   }
   if (oldEnd > start) text.delete(start, oldEnd - start);
   if (newEnd > start) text.insert(start, after.slice(start, newEnd));

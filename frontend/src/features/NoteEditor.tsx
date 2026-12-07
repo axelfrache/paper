@@ -22,13 +22,16 @@ import { MarkdownEditor } from "../components/MarkdownEditor";
 import { LocalGraph } from "../components/LocalGraph";
 import { BotAvatar } from "../components/BotAvatar";
 import {
+  diagramMarkerParts,
+  isDiagramMarker,
+  mergeDiagrams,
+  parseDiagramMarker,
   replaceDiagramMarkerAtLine,
-  serializeDiagramMarker,
   stripDiagramMarkers,
 } from "../lib/diagram";
 import { canEditNote, ownsNote, type AIAction, type Note, type NoteImage } from "../types/note";
 import { MarkdownView } from "../components/MarkdownView";
-import type { LivePeer } from "../lib/live";
+import type { LivePeer, LivePoint } from "../lib/live";
 import type { Caret } from "../lib/markdown/edit";
 import type { Diagram } from "../lib/diagram";
 
@@ -59,6 +62,8 @@ type NoteEditorProps = {
   /** People editing this note right now. */
   peers?: LivePeer[];
   onCaretChange?: (caret: Caret) => void;
+  /** Shares that a diagram is open, and the pointer on it; null when it closes. */
+  onDiagramPresence?: (diagram: { pointer: LivePoint | null } | null) => void;
   onSearch: () => void;
   onToggleTheme: () => void;
   onFocusNoteList: () => void;
@@ -89,7 +94,12 @@ type ContentFocusTarget = {
 type DiagramEditTarget = {
   noteId: string;
   line: number;
+  /** The marker line as it is in the note, to find the diagram again after others edit. */
+  source: string;
   diagram: Diagram;
+  /** Our last write, and the diagram it was made from: to merge it with a concurrent one. */
+  written?: string;
+  base?: Diagram;
 };
 
 /** The bubble animates in once per session, not on every note switch. */
@@ -121,6 +131,7 @@ export function NoteEditor({
   onShare,
   peers = [],
   onCaretChange,
+  onDiagramPresence,
   onSearch,
   onToggleTheme,
   onFocusNoteList,
@@ -153,8 +164,36 @@ export function NoteEditor({
   useEffect(() => {
     if (diagramEdit && note?.id !== diagramEdit.noteId) {
       setDiagramEdit(null);
+      onDiagramPresence?.(null);
     }
   }, [diagramEdit, note?.id]);
+
+  // Follow the open diagram through others' edits: it may have moved, or changed under us.
+  useEffect(() => {
+    const target = diagramTargetRef.current;
+    if (!note || !diagramEdit || !target || target.noteId !== note.id) return;
+    const lines = note.content.split("\n");
+    if (lines[target.line]?.trim() === target.source) return;
+    const line = findDiagramLine(lines, target);
+    const source = line < 0 ? "" : lines[line].trim();
+    // Only moved: keep the same diagram so the open editor is not reset.
+    const diagram = source === target.source ? target.diagram : parseDiagramMarker(source);
+    if (!diagram) return;
+    const parts = diagramMarkerParts(source);
+    if (target.base && target.written && parts.includes(target.written) && new Set(parts).size > 1) {
+      // Someone wrote this diagram at the same time as us: both writes share our base, so merge them and settle the line.
+      const merged = mergeDiagrams(target.base, parts.map((part) => parseDiagramMarker(`![diagram:${part}]`)!));
+      const content = replaceDiagramMarkerAtLine(note.content, line, merged);
+      const settled = content.split("\n")[line].trim();
+      diagramTargetRef.current = { ...target, line, source: settled, diagram: merged, written: diagramMarkerParts(settled)[0], base: merged };
+      latestContentRef.current = content;
+      onContentChange(content);
+    } else {
+      diagramTargetRef.current = { ...target, line, source, diagram };
+    }
+    setDiagramEdit(diagramTargetRef.current);
+    if (line !== target.line) onCaretChange?.({ line, col: 0 });
+  }, [note?.content]);
 
   useEffect(() => {
     if (
@@ -213,12 +252,17 @@ export function NoteEditor({
     if (!note) {
       return;
     }
-    diagramTargetRef.current = { noteId: note.id, line, diagram };
+    const source = latestContentRef.current.split("\n")[line]?.trim() ?? "";
+    diagramTargetRef.current = { noteId: note.id, line, source, diagram };
     setDiagramEdit(diagramTargetRef.current);
+    // Others see who is in which diagram by the caret line.
+    onCaretChange?.({ line, col: 0 });
+    onDiagramPresence?.({ pointer: null });
   };
 
   const closeDiagram = () => {
     setDiagramEdit(null);
+    onDiagramPresence?.(null);
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest(".markdown-editor")) {
       active.blur();
@@ -230,10 +274,9 @@ export function NoteEditor({
     if (!target) return;
     const content = latestContentRef.current;
     const lines = content.split("\n");
-    const marker = serializeDiagramMarker(target.diagram);
     let line = target.line;
-    if (lines[line]?.trim() !== marker) {
-      const matches = lines.flatMap((source, index) => source.trim() === marker ? [index] : []);
+    if (lines[line]?.trim() !== target.source) {
+      const matches = lines.flatMap((source, index) => source.trim() === target.source ? [index] : []);
       if (matches.length !== 1) {
         throw new Error("The diagram changed in the note. Your edits are still open; restore its original block before retrying.");
       }
@@ -242,7 +285,8 @@ export function NoteEditor({
     const nextContent = replaceDiagramMarkerAtLine(content, line, diagram);
     onContentChange(nextContent);
     latestContentRef.current = nextContent;
-    const next = { ...target, line, diagram };
+    const source = nextContent.split("\n")[line].trim();
+    const next = { ...target, line, source, diagram, written: diagramMarkerParts(source)[0], base: target.diagram };
     diagramTargetRef.current = next;
     setDiagramEdit(next);
   };
@@ -470,6 +514,12 @@ export function NoteEditor({
           onSave={onSave}
           title={note.title}
           aiEnabled={aiEnabled}
+          peers={peers.flatMap((peer) =>
+            peer.diagram && peer.caret?.line === diagramEdit.line
+              ? [{ id: peer.clientId, name: peer.name, color: peer.color, pointer: peer.diagram.pointer }]
+              : [],
+          )}
+          onPointer={onDiagramPresence && ((pointer) => onDiagramPresence({ pointer }))}
         />
       ) : null}
     </main>
@@ -656,6 +706,25 @@ function openDiagramDescribe(
     key: `${note.id}-${Date.now()}`,
     prompt: diagramPromptForNote(note),
   });
+}
+
+/** The marker line holding the same diagram: the one sharing the most node and edge ids, then the nearest. */
+function findDiagramLine(lines: string[], target: DiagramEditTarget) {
+  const ids = new Set([...target.diagram.nodes, ...target.diagram.edges].map((item) => item.id));
+  let best = -1;
+  let bestScore = 0;
+  lines.forEach((line, index) => {
+    if (!isDiagramMarker(line)) return;
+    const diagram = parseDiagramMarker(line);
+    // The editor cannot switch modes: another mode is another diagram.
+    const shared = diagram?.mode === target.diagram.mode ? [...diagram.nodes, ...diagram.edges].filter((item) => ids.has(item.id)).length : 0;
+    const score = line.trim() === target.source ? Infinity : shared;
+    if (score > bestScore || (score === bestScore && score > 0 && Math.abs(index - target.line) < Math.abs(best - target.line))) {
+      best = index;
+      bestScore = score;
+    }
+  });
+  return best;
 }
 
 function diagramPromptForNote(note: Note) {
