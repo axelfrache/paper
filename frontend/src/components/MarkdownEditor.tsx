@@ -3,9 +3,10 @@ import { codeLines } from "../lib/markdown/fences";
 import { disposeMermaidPreviews, syncMermaidPreviews } from "../lib/mermaid";
 import { expandMermaid, mermaidMarker, parseMermaidMarker, projectMermaid, replaceMermaidSource, withMermaidTitle, withMermaidWidth } from "../lib/markdown/mermaid";
 import { DiagramSourceEditor } from "./DiagramSourceEditor";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 import { remapCaret } from "../lib/markdown/anchor";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, BrainCircuit, Boxes, CalendarDays, Code2, FileText, GitBranch, Heading1, Heading2, Heading3, Image, Italic, Link, List, ListChecks, ListTodo, Minus, Quote, Sparkles, Strikethrough, TextCursorInput, Underline, Wand2, X } from "lucide-react";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, BrainCircuit, Boxes, CalendarDays, Code2, FileText, GitBranch, Heading1, Heading2, Heading3, Image, Italic, Link, List, ListChecks, ListTodo, Minus, Quote, Sparkles, Strikethrough, Table, TextCursorInput, Underline, Wand2, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
   cloneDiagramWithFreshIds,
@@ -111,12 +112,16 @@ type SlashItem = {
   label: string;
   hint: string;
   icon: LucideIcon;
+  /** Extra words the slash query matches. */
+  keywords?: string;
   prefix?: string;
   wrap?: string;
   closeWrap?: string;
   link?: boolean;
   noteReference?: boolean;
   block?: string;
+  /** Caret inside the inserted block, relative to its first line; defaults to after it. */
+  blockCaret?: Caret;
   date?: boolean;
   diagram?: DiagramMode;
   diagramDescribe?: boolean;
@@ -180,7 +185,7 @@ const slashItems: SlashItem[] = [
   { id: "h1", label: "Heading", hint: "Large section title", icon: Heading1, prefix: "# " },
   { id: "h2", label: "Subheading", hint: "Medium title", icon: Heading2, prefix: "## " },
   { id: "h3", label: "Small heading", hint: "Minor title", icon: Heading3, prefix: "### " },
-  { id: "task", label: "Task", hint: "Checkbox, feeds the Tasks view", icon: ListTodo, prefix: "- [ ] " },
+  { id: "task", label: "Task", hint: "Checkbox, feeds the Tasks view", icon: ListTodo, keywords: "checkbox todo", prefix: "- [ ] " },
   { id: "bullet", label: "Bullet list", hint: "Plain list item", icon: List, prefix: "- " },
   { id: "quote", label: "Quote", hint: "Indented aside", icon: Quote, prefix: "> " },
   { id: "code", label: "Code", hint: "Inline monospace", icon: Code2, wrap: "`" },
@@ -188,11 +193,12 @@ const slashItems: SlashItem[] = [
   { id: "italic", label: "Italic", hint: "Emphasis", icon: Italic, wrap: "*" },
   { id: "strike", label: "Strikethrough", hint: "Crossed text", icon: Strikethrough, wrap: "~~" },
   { id: "underline", label: "Underline", hint: "Underlined text", icon: Underline, wrap: "<u>", closeWrap: "</u>" },
-  { id: "note-reference", label: "Note reference", hint: "Link to another note", icon: FileText, noteReference: true },
+  { id: "note-reference", label: "Note reference", hint: "Link to another note", icon: FileText, keywords: "link page", noteReference: true },
   { id: "link", label: "Link", hint: "Hyperlink", icon: Link, link: true },
   { id: "image", label: "Image", hint: "Upload from your device", icon: Image, image: true },
   { id: "diagram", label: "Flat diagram", hint: "2D schematic", icon: GitBranch, diagram: "flat" },
   { id: "diagram-iso", label: "Isometric diagram", hint: "Projected schematic", icon: Boxes, diagram: "iso" },
+  { id: "table", label: "Table", hint: "Rows and columns", icon: Table, block: "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", blockCaret: { line: 2, col: 2 } },
   { id: "divider", label: "Divider", hint: "Horizontal rule", icon: Minus, block: "---" },
   { id: "date", label: "Today's date", hint: "Insert as text", icon: CalendarDays, date: true },
   { id: "diagram-describe", label: "Describe diagram", hint: "AI", icon: BrainCircuit, diagramDescribe: true },
@@ -306,7 +312,7 @@ function ProjectedMarkdownEditor({
   const [diagramDescribeMode, setDiagramDescribeMode] = useState<DiagramMode>("flat");
   const [diagramDescribeLoading, setDiagramDescribeLoading] = useState(false);
   const [diagramDescribeError, setDiagramDescribeError] = useState<string | null>(null);
-  const [hoveredLink, setHoveredLink] = useState<{ href: string; top: number; left: number } | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{ href: string; note?: Note; top: number; left: number } | null>(null);
 
   const noteTitleSignature = notes.map((note) => `${note.id}\u0000${note.title}`).join("\u0001");
   const noteIndex = useMemo(() => buildNoteTitleIndex(notes), [noteTitleSignature]);
@@ -1553,12 +1559,15 @@ function ProjectedMarkdownEditor({
         onClick={handleClick}
         onPointerOver={(event) => {
           const link = linkElementFromTarget(event.target);
-          if (link && !link.dataset.openNote) {
+          const noteId = link?.dataset.openNote;
+          const note = noteId ? notes.find((candidate) => candidate.id === noteId) : undefined;
+          if (link && (!noteId || note)) {
             const rect = link.getBoundingClientRect();
             const wrapRect = wrapRef.current?.getBoundingClientRect();
             if (wrapRect) {
               setHoveredLink({
                 href: link.href,
+                note,
                 top: rect.top - wrapRect.top,
                 left: rect.left - wrapRect.left,
               });
@@ -1710,9 +1719,7 @@ function ProjectedMarkdownEditor({
           className="link-preview-tooltip"
           style={{ top: hoveredLink.top, left: hoveredLink.left }}
         >
-          <a href={hoveredLink.href} target="_blank" rel="noopener noreferrer">
-            {hoveredLink.href}
-          </a>
+          <LinkPreviewCard href={hoveredLink.href} note={hoveredLink.note} />
           <kbd>{typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl"}+Click</kbd>
         </div>
       ) : null}
@@ -2025,13 +2032,19 @@ function ProjectedMarkdownEditor({
 
     if (item.block) {
       const keepLine = Boolean(stem.trim() || after.trim());
-      lines.splice(caret.line, 1, ...(keepLine ? [stem + after, item.block] : [item.block]));
+      const blockLines = item.block.split("\n");
+      lines.splice(caret.line, 1, ...(keepLine ? [stem + after, ...blockLines] : blockLines));
+      const firstLine = caret.line + (keepLine ? 1 : 0);
+      if (item.blockCaret) {
+        setSource(lines.join("\n"), { line: firstLine + item.blockCaret.line, col: item.blockCaret.col });
+        return;
+      }
       // No blank line is written: between paragraphs the next one already exists, and a
       // block ending the note keeps the caret on itself rather than opening an empty line.
-      const blockLine = caret.line + (keepLine ? 1 : 0);
+      const blockLine = firstLine + blockLines.length - 1;
       const landing = blockLine + 1 < lines.length
         ? { line: blockLine + 1, col: 0 }
-        : { line: blockLine, col: item.block.length };
+        : { line: blockLine, col: blockLines[blockLines.length - 1].length };
       setSource(lines.join("\n"), landing);
       return;
     }
@@ -2631,7 +2644,7 @@ function insertDiagramMarkerAt(value: string, line: number, diagram: Diagram) {
 
 function filteredSlashItems(query: string, aiEnabled = true) {
   const normalized = query.trim().toLowerCase();
-  return slashItems.filter((item) => (aiEnabled || (!item.ai && !item.diagramDescribe)) && (!normalized || item.label.toLowerCase().includes(normalized) || item.id.includes(normalized)));
+  return slashItems.filter((item) => (aiEnabled || (!item.ai && !item.diagramDescribe)) && (!normalized || item.label.toLowerCase().includes(normalized) || item.id.includes(normalized) || Boolean(item.keywords?.includes(normalized))));
 }
 
 function scrollParent(el: HTMLElement | null) {

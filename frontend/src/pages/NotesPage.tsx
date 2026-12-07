@@ -295,6 +295,12 @@ export function NotesPage({
     deleteUndoTimer.current = window.setTimeout(() => setDeleteUndo(null), 8000);
   }, []);
 
+  useEffect(() => {
+    if (!moveUndo) return;
+    const timer = window.setTimeout(() => setMoveUndo(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [moveUndo]);
+
   const setColumnWidth = useCallback((column: ResizableColumn, width: number) => {
     const next = clampColumnWidth(column, width);
     if (column === "navigation") {
@@ -1214,6 +1220,7 @@ export function NotesPage({
           discussionOpen={discussionOpen}
           peers={peers}
           onCaretChange={(caret) => liveRef.current?.session.setCaret(caret)}
+          onDiagramPresence={(diagram) => liveRef.current?.session.setDiagram(diagram)}
           onSearch={() => openPalette("search")}
           onToggleTheme={toggleTheme}
           onFocusNoteList={focusActiveNoteCard}

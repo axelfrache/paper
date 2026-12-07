@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { createDefaultDiagram, diagramMarkerParts, mergeDiagrams, parseDiagramMarker, serializeDiagramMarker } from "./diagram";
 import { LiveNote, applyDiff, caretAt, offsetOf, type LivePeer, type LiveText } from "./live";
 
 type Message = { t: string; e?: string; s?: number; u?: string; us?: string[] };
@@ -182,6 +183,40 @@ describe("LiveNote", () => {
     expect(received).toEqual([chat]);
   });
 
+  it("keeps both people's concurrent diagram edits readable", async () => {
+    const base = createDefaultDiagram("flat");
+    const marker = serializeDiagramMarker(base);
+    const server = new FakeServer({ title: "Plan", content: `Intro\n${marker}` });
+    const alice = client(server, "Alice");
+    const bob = client(server, "Bob");
+    await settle();
+    const moved = { ...base, nodes: base.nodes.map((node) => (node.id === "n1" ? { ...node, x: 1234 } : node)) };
+    const renamed = { ...base, nodes: base.nodes.map((node) => (node.id === "n3" ? { ...node, label: "Cache" } : node)) };
+    alice.session.setText({ title: "Plan", content: `Intro\n${serializeDiagramMarker(moved)}` });
+    bob.session.setText({ title: "Plan", content: `Intro\n${serializeDiagramMarker(renamed)}` });
+    await settle();
+    // Both whole markers survive side by side: nothing is corrupted, and the editors merge them with their shared base.
+    const line = alice.state.text.content.split("\n")[1];
+    expect(bob.state.text.content.split("\n")[1]).toBe(line);
+    expect(diagramMarkerParts(line)).toHaveLength(2);
+    const merged = mergeDiagrams(base, diagramMarkerParts(line).map((part) => parseDiagramMarker(`![diagram:${part}]`)!));
+    expect(merged.nodes.find((node) => node.id === "n1")?.x).toBe(1234);
+    expect(merged.nodes.find((node) => node.id === "n3")?.label).toBe("Cache");
+  });
+
+  it("shares who is in a diagram and where they point", async () => {
+    const server = new FakeServer({ title: "Plan", content: "Hello" });
+    const alice = client(server, "Alice");
+    const bob = client(server, "Bob");
+    await settle();
+    alice.session.setDiagram({ pointer: { x: 10, y: 20 } });
+    await settle();
+    expect(bob.state.peers[0].diagram).toEqual({ pointer: { x: 10, y: 20 } });
+    alice.session.setDiagram(null);
+    await settle();
+    expect(bob.state.peers[0].diagram).toBeNull();
+  });
+
   it("undoes only the user's own edits", async () => {
     const server = new FakeServer({ title: "Plan", content: "a" });
     const alice = client(server, "Alice");
@@ -207,6 +242,17 @@ describe("text helpers", () => {
     expect(text.toString()).toBe("hello brave world");
     applyDiff(text, "hello");
     expect(text.toString()).toBe("hello");
+  });
+
+  it("rewrites a whole diagram marker line rather than part of it", () => {
+    const doc = new Y.Doc();
+    const text = doc.getText("t");
+    text.insert(0, "a\n![diagram:abcd]\nb");
+    const deltas: unknown[] = [];
+    text.observe((event) => deltas.push(event.delta));
+    applyDiff(text, "a\n![diagram:abXd]\nb");
+    expect(text.toString()).toBe("a\n![diagram:abXd]\nb");
+    expect(deltas).toEqual([[{ retain: 2 }, { delete: 15 }], [{ retain: 2 }, { insert: "![diagram:abXd]" }]]);
   });
 
   it("converts between carets and offsets", () => {

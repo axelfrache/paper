@@ -21,6 +21,7 @@ import {
   minGroupPadding,
   pointInPolygon,
   resolveLabelBoxed,
+  mergeDiagrams,
   screenToDiagramPoint,
 } from "../lib/diagram";
 import { guidesAt, snapToGuides, stepWithMagnet } from "../lib/diagramGuides";
@@ -56,6 +57,9 @@ type DiagramEditorProps = {
   onSave?: () => Promise<void>;
   title?: string;
   aiEnabled?: boolean;
+  /** Others in this diagram right now, with their pointer in layout coordinates. */
+  peers?: Array<{ id: number; name: string; color: string; pointer: { x: number; y: number } | null }>;
+  onPointer?: (pointer: { x: number; y: number } | null) => void;
 };
 
 type DiagramClipboard = {
@@ -132,7 +136,7 @@ const minZoom = 0.25;
 const maxZoom = 3;
 const defaultViewport: EditorViewport = { x: -120, y: -120, width: 1040, height: 680 };
 
-export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEnabled = true }: DiagramEditorProps) {
+export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEnabled = true, peers = [], onPointer }: DiagramEditorProps) {
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const dirtyRef = useRef(false);
@@ -213,9 +217,13 @@ export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEna
   const zoom = fitViewportRef.current.width / viewport.width;
   const gridLines = liveDiagram.mode === "iso" && showGrid ? isoGridLines(viewport) : [];
 
+  const baseRef = useRef(diagram);
   useEffect(() => {
-    diagramRef.current = diagram;
-    setLiveDiagram(diagram);
+    // Others' edits can arrive while ours are not committed yet (a drag, a label): merge, ours winning.
+    const next = dirtyRef.current ? mergeDiagrams(baseRef.current, [diagram, diagramRef.current]) : diagram;
+    baseRef.current = diagram;
+    diagramRef.current = next;
+    setLiveDiagram(next);
   }, [diagram]);
 
   useEffect(() => () => waypointDragCleanupRef.current?.(), []);
@@ -1520,6 +1528,16 @@ export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEna
             />
           </div>
         </div>
+        {peers.length ? (
+          <div className="live-peers" aria-label={`Also here: ${peers.map((peer) => peer.name).join(", ")}`}>
+            {peers.map((peer) => (
+              <span key={peer.id} className="live-peer" style={{ background: peer.color }} tabIndex={0} role="img" aria-label={peer.name}>
+                {peer.name.slice(0, 1).toUpperCase()}
+                <span className="live-peer-label" aria-hidden="true">{peer.name}</span>
+              </span>
+            ))}
+          </div>
+        ) : null}
         {saving ? <span role="status">Saving…</span> : null}
         {saveError ? <span role="alert">{saveError} <button type="button" onClick={() => void handleClose()}>Retry save</button></span> : null}
         <div className="diagram-editor-actions">
@@ -1615,6 +1633,8 @@ export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEna
           onPointerUpCapture={touchEnd}
           onPointerCancelCapture={touchEnd}
           onPointerDown={handleCanvasPointerDown}
+          onPointerMove={onPointer && ((event) => onPointer(screenToViewportPoint(event, event.currentTarget)))}
+          onPointerLeave={onPointer && (() => onPointer(null))}
           onContextMenu={(event) => {
             if (event.target === event.currentTarget) {
               event.preventDefault();
@@ -1952,6 +1972,17 @@ export function DiagramEditor({ diagram, onChange, onClose, onSave, title, aiEna
               </g>
             );
           })}
+          {peers.map((peer) => peer.pointer ? (
+            <g
+              key={peer.id}
+              className="diagram-peer-pointer"
+              transform={`translate(${peer.pointer.x} ${peer.pointer.y}) scale(${viewport.width / (svgRef.current?.getBoundingClientRect().width || 800)})`}
+              pointerEvents="none"
+            >
+              <path d="M0 0L0 16L4.5 12L8 19L11 17.5L7.5 11L13 11Z" fill={peer.color} stroke="#fff" strokeWidth={1.2} />
+              <text x={14} y={24} fill={peer.color} fontSize={12} fontWeight={600}>{peer.name}</text>
+            </g>
+          ) : null)}
         </svg>
 
         <div className="diagram-zoom-controls" aria-label="Zoom controls">

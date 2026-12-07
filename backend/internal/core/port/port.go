@@ -187,3 +187,8 @@ type LiveStore interface {
 	// PostMessage stores a message and fans it out as a "message" event.
 	PostMessage(ctx context.Context, message domain.NoteMessage) (domain.NoteMessage, error)
 }
+
+// LinkPreviewer reads the preview of an external http(s) page without ever reaching private networks.
+type LinkPreviewer interface {
+	Preview(ctx context.Context, rawURL string) (domain.LinkPreview, error)
+}

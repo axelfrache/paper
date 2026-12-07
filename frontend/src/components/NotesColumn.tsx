@@ -2,7 +2,8 @@ import { NoteParticipants } from "./NoteParticipants";
 import { ActionMenu } from "./ActionMenu";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { PointerEvent } from "react";
-import { MoreHorizontal, Copy, PanelLeftOpen, Plus, PanelRightOpen, Search, Star, StarOff, Trash2, X } from "lucide-react";
+import { MoreHorizontal, Copy, FileDown, PanelLeftOpen, Plus, PanelRightOpen, Printer, Search, Star, StarOff, Trash2, X } from "lucide-react";
+import { downloadNoteMarkdown, printNote } from "../lib/noteExport";
 import type { ReactNode } from "react";
 import { parseInline } from "../lib/markdown/inline";
 import type { MarkdownInline } from "../lib/markdown/inline";
@@ -282,6 +283,14 @@ export function NotesColumn({
           <button type="button" role="menuitem" onClick={() => runMenuAction(onDuplicateNote)}>
             <Copy size={14} strokeWidth={1.8} />
             <span>Duplicate</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => runMenuAction(downloadNoteMarkdown)}>
+            <FileDown size={14} strokeWidth={1.8} />
+            <span>Export as Markdown</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => runMenuAction((note) => void printNote(note))}>
+            <Printer size={14} strokeWidth={1.8} />
+            <span>Export as PDF</span>
           </button>
           {onMoveNotes && ownsNote(menu.note) ? <button type="button" role="menuitem" onClick={() => runMenuAction((note) => onMoveNotes(selected.has(note.id) ? selectedIds : [note.id]))}>Move to folder…</button> : null}
           {ownsNote(menu.note) ? <>

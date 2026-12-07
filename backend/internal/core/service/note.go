@@ -133,7 +133,7 @@ func (s *Note) assistPreservingDiagrams(ctx context.Context, note domain.Note, a
 	return suggestion, nil
 }
 
-var diagramMarkerPattern = regexp.MustCompile(`^!\[diagram:[A-Za-z0-9_-]+\]$`)
+var diagramMarkerPattern = regexp.MustCompile(`^(?:!\[diagram:[A-Za-z0-9_-]+\])+$`)
 
 func maskDiagramMarkers(content string) (string, []string) {
 	lines := strings.Split(content, "\n")

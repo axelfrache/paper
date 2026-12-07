@@ -10,6 +10,7 @@ import { isDivider } from "./render";
 import { isResourceLine, standaloneImage } from "./resource";
 import { tableLines, tableParts } from "./tables";
 import type { TableLine } from "./tables";
+import { bulletMarker, listLevel, orderedMarker } from "./lists";
 
 const syntaxColor = "var(--muted)";
 const diagramPreviewCache = new Map<string, string>();
@@ -142,16 +143,17 @@ export function renderEditableLine(rawLine: string, active: boolean, index: numb
     return `<div data-line="${index}" class="markdown-editor-divider" style="${base}display:flex;align-items:center;gap:10px;">${dividerMark(raw)}<span data-deco="1" class="markdown-editor-divider-rule"></span></div>`;
   }
 
-  match = /^(\s*)(\d+[.)])(\s+)(.*)$/.exec(raw);
+  match = /^(\s*)((\d+)([.)]))(\s+)(.*)$/.exec(raw);
   if (match) {
-    const [, indent, mark, space, text] = match;
-    return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;gap:8px;">${indent && syntaxMark(indent)}${deco(escapeHtml(mark))}${syntaxMark(mark + space)}<span style="flex:1;min-width:0;">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
+    const [, indent, mark, number, separator, space, text] = match;
+    const label = orderedMarker(Number(number), listLevel(indent)) + separator;
+    return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;gap:8px;">${indent && syntaxMark(indent)}${deco(escapeHtml(label))}${syntaxMark(mark + space)}<span style="flex:1;min-width:0;">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
   }
 
   match = /^(\s*)(-|\*)(\s+)(.*)$/.exec(raw);
   if (match) {
     const [, indent, mark, space, text] = match;
-    const bullet = `${indent && syntaxMark(indent)}${deco(`<span style="margin-right:8px;">${indent ? "◦" : "•"}</span>`)}${syntaxMark(mark + space)}`;
+    const bullet = `${indent && syntaxMark(indent)}${deco(`<span style="margin-right:8px;">${bulletMarker(listLevel(indent))}</span>`)}${syntaxMark(mark + space)}`;
     return `<div data-line="${index}" style="${base}${listIndent(indent)}display:flex;align-items:baseline;padding-left:2px;">${bullet}<span style="flex:1;min-width:0;">${inlineMarkdown(text, active, noteIndex)}</span>${alignMark}</div>`;
   }
 
@@ -292,9 +294,8 @@ function imageMarker(node: Extract<MarkdownInline, { type: "image" }>) {
   return `![${node.alt}](${node.source})${node.width ? `{width=${node.width}}` : ""}`;
 }
 
-/** Two source spaces (or a tab) per nesting level. */
 function listIndent(indent: string) {
-  const level = Math.floor(indent.replace(/\t/g, "  ").length / 2);
+  const level = listLevel(indent);
   return level ? `margin-left:${level * 1.5}em;` : "";
 }
 
