@@ -395,7 +395,7 @@ export function NoteEditor({
           </div>
 
           {readOnly ? (
-            <MarkdownView text={note.content} className="editor-readonly-content" />
+            <MarkdownView text={note.content} className="editor-readonly-content" notes={notes} />
           ) : <MarkdownEditor
             key={note.id}
             value={note.content}

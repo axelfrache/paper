@@ -3,6 +3,7 @@ import { codeLines } from "../lib/markdown/fences";
 import { disposeMermaidPreviews, syncMermaidPreviews } from "../lib/mermaid";
 import { expandMermaid, mermaidMarker, parseMermaidMarker, projectMermaid, replaceMermaidSource, withMermaidTitle, withMermaidWidth } from "../lib/markdown/mermaid";
 import { DiagramSourceEditor } from "./DiagramSourceEditor";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 import { remapCaret } from "../lib/markdown/anchor";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, BrainCircuit, Boxes, CalendarDays, Code2, FileText, GitBranch, Heading1, Heading2, Heading3, Image, Italic, Link, List, ListChecks, ListTodo, Minus, Quote, Sparkles, Strikethrough, Table, TextCursorInput, Underline, Wand2, X } from "lucide-react";
@@ -311,7 +312,7 @@ function ProjectedMarkdownEditor({
   const [diagramDescribeMode, setDiagramDescribeMode] = useState<DiagramMode>("flat");
   const [diagramDescribeLoading, setDiagramDescribeLoading] = useState(false);
   const [diagramDescribeError, setDiagramDescribeError] = useState<string | null>(null);
-  const [hoveredLink, setHoveredLink] = useState<{ href: string; top: number; left: number } | null>(null);
+  const [hoveredLink, setHoveredLink] = useState<{ href: string; note?: Note; top: number; left: number } | null>(null);
 
   const noteTitleSignature = notes.map((note) => `${note.id}\u0000${note.title}`).join("\u0001");
   const noteIndex = useMemo(() => buildNoteTitleIndex(notes), [noteTitleSignature]);
@@ -1558,12 +1559,15 @@ function ProjectedMarkdownEditor({
         onClick={handleClick}
         onPointerOver={(event) => {
           const link = linkElementFromTarget(event.target);
-          if (link && !link.dataset.openNote) {
+          const noteId = link?.dataset.openNote;
+          const note = noteId ? notes.find((candidate) => candidate.id === noteId) : undefined;
+          if (link && (!noteId || note)) {
             const rect = link.getBoundingClientRect();
             const wrapRect = wrapRef.current?.getBoundingClientRect();
             if (wrapRect) {
               setHoveredLink({
                 href: link.href,
+                note,
                 top: rect.top - wrapRect.top,
                 left: rect.left - wrapRect.left,
               });
@@ -1715,9 +1719,7 @@ function ProjectedMarkdownEditor({
           className="link-preview-tooltip"
           style={{ top: hoveredLink.top, left: hoveredLink.left }}
         >
-          <a href={hoveredLink.href} target="_blank" rel="noopener noreferrer">
-            {hoveredLink.href}
-          </a>
+          <LinkPreviewCard href={hoveredLink.href} note={hoveredLink.note} />
           <kbd>{typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac") ? "Cmd" : "Ctrl"}+Click</kbd>
         </div>
       ) : null}
