@@ -1,6 +1,10 @@
 import { readAlign } from "../lib/markdown/align";
+import { bulletStyle, orderedStyle } from "../lib/markdown/lists";
 import { MermaidDiagram } from "./MermaidDiagram";
-import { Fragment } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { LinkPreviewCard } from "./LinkPreviewCard";
+import { buildNoteTitleIndex } from "../lib/noteGraph";
+import type { Note } from "../types/note";
 import type { ReactNode } from "react";
 import { highlightLines } from "../lib/markdown/highlight";
 import { diagramToSvgMarkup } from "../lib/diagram";
@@ -10,17 +14,49 @@ import type { MarkdownBlock, MarkdownInline } from "../lib/markdown/render";
 type MarkdownViewProps = {
   text: string;
   className?: string;
+  /** Lets [[wikilinks]] show the linked note's title and excerpt on hover. */
+  notes?: Note[];
 };
 
-export function MarkdownView({ text, className }: MarkdownViewProps) {
+const previewTargetSelector = "a[href], [data-wikilink]";
+
+export function MarkdownView({ text, className, notes }: MarkdownViewProps) {
+  const [hoveredLink, setHoveredLink] = useState<{ href: string; note?: Note; top: number; left: number } | null>(null);
+  const noteIndex = useMemo(() => buildNoteTitleIndex(notes ?? []), [notes]);
   const blocks = parseBlocks(text);
   if (blocks.length === 0) {
     return null;
   }
 
   return (
-    <div className={className ? `markdown-view ${className}` : "markdown-view"}>
+    <div
+      className={className ? `markdown-view ${className}` : "markdown-view"}
+      onPointerOver={(event) => {
+        const target = event.target instanceof Element ? event.target.closest<HTMLElement>(previewTargetSelector) : null;
+        if (!target) return;
+        const title = target.dataset.wikilink;
+        const noteId = title === undefined ? undefined : noteIndex.get(title.trim().toLowerCase());
+        const note = noteId ? notes?.find((candidate) => candidate.id === noteId) : undefined;
+        if (title !== undefined && !note) return;
+        const rect = target.getBoundingClientRect();
+        const wrapRect = event.currentTarget.getBoundingClientRect();
+        setHoveredLink({
+          href: target instanceof HTMLAnchorElement ? target.href : "",
+          note,
+          top: rect.top - wrapRect.top,
+          left: rect.left - wrapRect.left,
+        });
+      }}
+      onPointerOut={(event) => {
+        if (event.target instanceof Element && event.target.closest(previewTargetSelector)) setHoveredLink(null);
+      }}
+    >
       {blocks.map((block, index) => renderBlock(block, index))}
+      {hoveredLink ? (
+        <div className="link-preview-tooltip" style={{ top: hoveredLink.top, left: hoveredLink.left }}>
+          <LinkPreviewCard href={hoveredLink.href} note={hoveredLink.note} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -90,10 +126,11 @@ function renderBlock(block: MarkdownBlock, index: number) {
     );
   }
   if (block.type === "ol") {
+    const numbers = block.levels && itemNumbers(block.levels, block.start ?? 1);
     return (
       <ol key={index} start={block.start}>
         {block.items.map((item, itemIndex) => (
-          <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align }}>{renderInline(readAlign(item).text)}</li>
+          <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align, ...nestedItemStyle(block.levels?.[itemIndex], orderedStyle) }} value={numbers?.[itemIndex]}>{renderInline(readAlign(item).text)}</li>
         ))}
       </ol>
     );
@@ -113,7 +150,7 @@ function renderBlock(block: MarkdownBlock, index: number) {
   return (
     <ul key={index}>
       {block.items.map((item, itemIndex) => (
-        <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align }}>{renderInline(readAlign(item).text)}</li>
+        <li key={`${item}-${itemIndex}`} style={{ textAlign: readAlign(item).align, ...nestedItemStyle(block.levels?.[itemIndex], bulletStyle) }}>{renderInline(readAlign(item).text)}</li>
       ))}
     </ul>
   );
@@ -130,7 +167,7 @@ function renderInlineNode(node: MarkdownInline, index: number): ReactNode {
   }
   if (node.type === "wikilink") {
     return (
-      <span key={index} className="markdown-wikilink markdown-wikilink-readonly">
+      <span key={index} className="markdown-wikilink markdown-wikilink-readonly" data-wikilink={node.title}>
         {node.title}
       </span>
     );
@@ -176,4 +213,19 @@ function renderInlineNode(node: MarkdownInline, index: number): ReactNode {
       {node.text.map(renderInlineNode)}
     </a>
   );
+}
+
+/** Nested items stay in one flat list, so depth is drawn per item: indent plus the level's marker style. */
+function nestedItemStyle(level: number | undefined, style: (level: number) => string) {
+  return level === undefined ? {} : { marginLeft: `${level * 1.5}em`, listStyleType: style(level) };
+}
+
+/** Numbers restart at 1 under each parent, like the editor's source numbering. */
+function itemNumbers(levels: number[], start: number) {
+  const counters: number[] = [];
+  return levels.map((level) => {
+    counters.length = level + 1;
+    counters[level] = (counters[level] ?? (level ? 0 : start - 1)) + 1;
+    return counters[level];
+  });
 }

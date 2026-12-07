@@ -187,3 +187,8 @@ type LiveStore interface {
 	Compact(ctx context.Context, noteID, epoch string, seq int64, snapshot []byte) error
 	Awareness(ctx context.Context, noteID string, data []byte, origin string) error
 }
+
+// LinkPreviewer reads the preview of an external http(s) page without ever reaching private networks.
+type LinkPreviewer interface {
+	Preview(ctx context.Context, rawURL string) (domain.LinkPreview, error)
+}

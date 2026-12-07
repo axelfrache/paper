@@ -311,3 +311,15 @@ export function titleChat(
     false,
   );
 }
+
+export type LinkPreview = {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+};
+
+export function getLinkPreview(url: string) {
+  return request<LinkPreview>(`/api/link-preview?url=${encodeURIComponent(url)}`);
+}

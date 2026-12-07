@@ -14,6 +14,7 @@ import (
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/ai"
 	authadapter "github.com/axelfrache/paper/backend/internal/adapter/outbound/auth"
 	filesystemadapter "github.com/axelfrache/paper/backend/internal/adapter/outbound/filesystem"
+	"github.com/axelfrache/paper/backend/internal/adapter/outbound/linkpreview"
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/postgres"
 	s3adapter "github.com/axelfrache/paper/backend/internal/adapter/outbound/s3"
 	"github.com/axelfrache/paper/backend/internal/config"
@@ -162,7 +163,7 @@ func main() {
 	go liveStore.Run(cleanupCtx)
 	liveService := service.NewLive(notes, liveStore)
 
-	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, httpadapter.AuthHTTPConfig{
+	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{
 		CookieSecure: cfg.AuthCookieSecure,
 		AIEnabled:    aiEnabled,
 	}, httpadapter.RateLimitConfig{

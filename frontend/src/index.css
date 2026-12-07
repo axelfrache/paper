@@ -2947,8 +2947,10 @@ span.account-avatar-lg {
   position: absolute;
   z-index: 35;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 320px;
   border: 1px solid var(--line-control);
   border-radius: 8px;
   background: var(--surface-raised);
@@ -2971,13 +2973,42 @@ span.account-avatar-lg {
   }
 }
 
-.link-preview-tooltip a {
-  color: var(--accent);
-  text-decoration: none;
-  white-space: nowrap;
+.link-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+
+.link-preview-card img {
+  width: 100%;
+  max-height: 140px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.link-preview-card strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.link-preview-card p {
+  display: -webkit-box;
+  margin: 0;
   overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.link-preview-url {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--accent);
   text-overflow: ellipsis;
-  max-width: 300px;
+  white-space: nowrap;
 }
 
 .link-preview-tooltip kbd {
@@ -2995,6 +3026,7 @@ span.account-avatar-lg {
 }
 
 .markdown-view {
+  position: relative;
   color: var(--body);
   font-size: 14px;
   line-height: 1.7;
@@ -6002,6 +6034,8 @@ span.account-avatar-lg {
 .local-graph { margin: 32px 0 8px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
 .local-graph h3, .insight-card h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted-strong); }
 .local-graph h3 span, .insight-card h3 span { font-weight: 400; color: var(--muted); }
+.local-graph-toggle { display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.local-graph-toggle:hover { color: var(--text); }
 .local-graph svg { display: block; width: 100%; height: 200px; }
 .local-graph line { stroke: var(--line-strong); stroke-width: 1; }
 .local-graph-node circle { fill: var(--muted); stroke: var(--panel); stroke-width: 2; }
