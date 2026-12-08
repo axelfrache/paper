@@ -117,13 +117,32 @@ func (h *Handler) ListShares(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	writeJSON(w, stdhttp.StatusOK, out)
 }
 
+func (h *Handler) SearchUsers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	users, err := h.service.SearchUsers(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]userSuggestionDTO, 0, len(users))
+	for _, user := range users {
+		out = append(out, userSuggestionDTO{UserID: user.UserID, Name: user.Name})
+	}
+	writeJSON(w, stdhttp.StatusOK, out)
+}
+
 func (h *Handler) ShareNote(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var dto shareRequestDTO
 	if err := decodeJSON(w, r, &dto); err != nil {
 		writeError(w, err)
 		return
 	}
-	share, err := h.service.ShareNote(r.Context(), r.PathValue("id"), dto.Email, domain.NoteRole(dto.Role))
+	var share domain.NoteShare
+	var err error
+	if dto.UserID != "" {
+		share, err = h.service.ShareNoteWithUser(r.Context(), r.PathValue("id"), dto.UserID, domain.NoteRole(dto.Role))
+	} else {
+		share, err = h.service.ShareNote(r.Context(), r.PathValue("id"), dto.Email, domain.NoteRole(dto.Role))
+	}
 	if err != nil {
 		writeError(w, err)
 		return

@@ -152,7 +152,14 @@ func newNoteImageDTO(image domain.NoteImage) noteImageDTO {
 
 type shareRequestDTO struct {
 	Email string `json:"email"`
-	Role  string `json:"role"`
+	// UserID, from a user search suggestion, replaces Email when set.
+	UserID string `json:"userId"`
+	Role   string `json:"role"`
+}
+
+type userSuggestionDTO struct {
+	UserID string `json:"userId"`
+	Name   string `json:"name"`
 }
 
 type noteShareDTO struct {

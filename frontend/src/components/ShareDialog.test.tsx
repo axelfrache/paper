@@ -6,6 +6,8 @@ import type { Note, NoteShare } from "../types/note";
 const api = vi.hoisted(() => ({
   listShares: vi.fn(),
   shareNote: vi.fn(),
+  shareNoteWithUser: vi.fn(),
+  searchUsers: vi.fn(),
   unshareNote: vi.fn(),
 }));
 vi.mock("../lib/api", () => api);
@@ -174,7 +176,7 @@ it("adds a person and displays their granted role", async () => {
   api.listShares.mockResolvedValue([owner]);
   api.shareNote.mockResolvedValue(editor);
   await render();
-  const input = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+  const input = host.querySelector<HTMLInputElement>("#share-email")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
@@ -239,4 +241,48 @@ it("shows owner and member photos and falls back to initials on failure", async 
   expect(ownerAvatar.querySelector("img")).toBeNull();
   expect(ownerAvatar.textContent).toBe("A");
   expect(host.querySelector('img[src="/editor-avatar"]')).not.toBeNull();
+});
+
+it("suggests people by name and shares with the picked one", async () => {
+  api.listShares.mockResolvedValue([owner, editor]);
+  api.searchUsers.mockResolvedValue([
+    { userId: "editor", name: "Bob" },
+    { userId: "carol", name: "Carol" },
+  ]);
+  api.shareNoteWithUser.mockResolvedValue({
+    userId: "carol",
+    name: "Carol",
+    email: "carol@example.com",
+    role: "editor",
+    pending: true,
+  });
+  await render();
+  const input = host.querySelector<HTMLInputElement>("#share-email")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, "ca");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+  expect(api.searchUsers).toHaveBeenCalledWith("ca");
+  // People who already have access are not suggested again.
+  const options = host.querySelectorAll('[role="option"]');
+  expect([...options].map((option) => option.textContent)).toEqual(["CCarol"]);
+  const key = (value: string) =>
+    act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: value, bubbles: true }),
+      );
+    });
+  await key("ArrowDown");
+  expect(input.getAttribute("aria-activedescendant")).toBe(options[0].id);
+  await key("Enter");
+  expect(input.value).toBe("Carol");
+  expect(host.querySelector('[role="option"]')).toBeNull();
+  await click("Add person");
+  expect(api.shareNoteWithUser).toHaveBeenCalledWith("note", "carol", "editor");
+  expect(api.shareNote).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("carol@example.com");
 });

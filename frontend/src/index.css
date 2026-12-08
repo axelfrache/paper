@@ -6080,6 +6080,9 @@ span.account-avatar-lg {
 .share-form input, .share-dialog .paper-select-trigger { min-width: 0; border: 1px solid var(--line-input); border-radius: 8px; padding: 10px 12px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .share-form input { width: 100%; box-sizing: border-box; }
 .share-add-controls { display: flex; gap: 10px; }
+.share-recipient { position: relative; }
+.share-suggestions { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 260px; }
+.share-suggestions .paper-select-option { justify-content: flex-start; }
 .share-add-controls .paper-select-trigger { flex: 1; }
 .share-dialog button { cursor: pointer; }
 .share-dialog button:disabled, .share-dialog .paper-select-trigger:disabled { cursor: default; opacity: .55; }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 )
@@ -18,17 +19,42 @@ func (s *Note) ListShares(ctx context.Context, noteID string) ([]domain.NoteShar
 	return s.repo.ListShares(ctx, noteID)
 }
 
+// userSearchLimit keeps suggestions short and makes directory scraping slow.
+const userSearchLimit = 8
+
+// SearchUsers suggests people to share with by display name; emails are never matched or returned.
+func (s *Note) SearchUsers(ctx context.Context, query string) ([]domain.NoteShare, error) {
+	user, err := domain.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	query = strings.TrimSpace(query)
+	if utf8.RuneCountInString(query) < 2 {
+		return []domain.NoteShare{}, nil
+	}
+	return s.repo.SearchUsers(ctx, user.ID, query, userSearchLimit)
+}
+
 func (s *Note) ShareNote(ctx context.Context, noteID, email string, role domain.NoteRole) (domain.NoteShare, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" {
+		return domain.NoteShare{}, domain.NewInvalidError("An email is required.")
+	}
+	return s.share(ctx, noteID, role, func() (domain.NoteShare, error) { return s.repo.FindUserByEmail(ctx, email) })
+}
+
+// ShareNoteWithUser shares with a user picked from SearchUsers, whose email the sharer may not know.
+func (s *Note) ShareNoteWithUser(ctx context.Context, noteID, userID string, role domain.NoteRole) (domain.NoteShare, error) {
+	return s.share(ctx, noteID, role, func() (domain.NoteShare, error) { return s.repo.FindUserByID(ctx, userID) })
+}
+
+func (s *Note) share(ctx context.Context, noteID string, role domain.NoteRole, find func() (domain.NoteShare, error)) (domain.NoteShare, error) {
 	user, err := domain.RequireUser(ctx)
 	if err != nil {
 		return domain.NoteShare{}, err
 	}
 	if !role.Grantable() {
 		return domain.NoteShare{}, domain.NewInvalidError("Choose viewer, editor or collaborator.")
-	}
-	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" {
-		return domain.NoteShare{}, domain.NewInvalidError("An email is required.")
 	}
 	note, err := s.repo.GetByID(ctx, user.ID, noteID)
 	if err != nil {
@@ -37,7 +63,7 @@ func (s *Note) ShareNote(ctx context.Context, noteID, email string, role domain.
 	if !note.Role.CanShare() {
 		return domain.NoteShare{}, domain.NewForbiddenError("You cannot share this note.")
 	}
-	target, err := s.repo.FindUserByEmail(ctx, email)
+	target, err := find()
 	if err != nil {
 		return domain.NoteShare{}, err
 	}

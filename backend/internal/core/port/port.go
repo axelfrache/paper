@@ -28,6 +28,9 @@ type NoteService interface {
 	// ListShares includes the owner first, followed by explicitly granted access.
 	ListShares(ctx context.Context, noteID string) ([]domain.NoteShare, error)
 	ShareNote(ctx context.Context, noteID, email string, role domain.NoteRole) (domain.NoteShare, error)
+	ShareNoteWithUser(ctx context.Context, noteID, userID string, role domain.NoteRole) (domain.NoteShare, error)
+	// SearchUsers suggests share recipients by display name, without their emails.
+	SearchUsers(ctx context.Context, query string) ([]domain.NoteShare, error)
 	UnshareNote(ctx context.Context, noteID, userID string) error
 	ListShareInvites(ctx context.Context) ([]domain.ShareInvite, error)
 	AnswerShareInvite(ctx context.Context, noteID string, accept bool) error
@@ -55,6 +58,9 @@ type NoteRepository interface {
 	AcceptShare(ctx context.Context, noteID, userID string) error
 	// FindUserByEmail resolves a Paper user who has signed in at least once.
 	FindUserByEmail(ctx context.Context, email string) (domain.NoteShare, error)
+	FindUserByID(ctx context.Context, userID string) (domain.NoteShare, error)
+	// SearchUsers matches display names by prefix of the name or one of its words, excluding userID; Email stays empty.
+	SearchUsers(ctx context.Context, userID, query string, limit int) ([]domain.NoteShare, error)
 }
 
 type NoteAssistant interface {

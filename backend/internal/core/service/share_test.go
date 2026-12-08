@@ -205,3 +205,32 @@ func TestParticipantsVisibleToOwnersAndRecipients(t *testing.T) {
 		t.Fatalf("private note: %#v %v", private, err)
 	}
 }
+
+func TestSearchUsersSuggestsRecipientsWithoutEmails(t *testing.T) {
+	svc, repo, ctxs, note := shareFixture(t)
+	repo.AddUser("ada", "ada@example.com", "Ada Lovelace")
+	for query, want := range map[string]string{"lov": "ada", " ADA ": "ada", "str": "stranger"} {
+		users, err := svc.SearchUsers(ctxs["owner"], query)
+		if err != nil || len(users) != 1 || users[0].UserID != want || users[0].Email != "" {
+			t.Fatalf("search %q = %#v, %v", query, users, err)
+		}
+	}
+	for _, query := range []string{"o", "own", "example.com", "ace"} {
+		if users, err := svc.SearchUsers(ctxs["owner"], query); err != nil || len(users) != 0 {
+			t.Fatalf("search %q = %#v, %v", query, users, err)
+		}
+	}
+	if _, err := svc.SearchUsers(context.Background(), "ada"); err == nil {
+		t.Fatal("anonymous search succeeded")
+	}
+	share, err := svc.ShareNoteWithUser(ctxs["owner"], note.ID, "ada", domain.NoteRoleViewer)
+	if err != nil || share.UserID != "ada" || !share.Pending {
+		t.Fatalf("share by id = %#v, %v", share, err)
+	}
+	if _, err := svc.ShareNoteWithUser(ctxs["owner"], note.ID, "nobody", domain.NoteRoleViewer); !isKind(err, domain.KindNotFound) {
+		t.Fatalf("unknown user: %v", err)
+	}
+	if _, err := svc.ShareNoteWithUser(ctxs["viewer"], note.ID, "ada", domain.NoteRoleViewer); !isKind(err, domain.KindForbidden) {
+		t.Fatalf("viewer shared: %v", err)
+	}
+}

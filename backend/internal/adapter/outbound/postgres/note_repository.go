@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
@@ -229,6 +230,36 @@ func (r *NoteRepository) FindUserByEmail(ctx context.Context, email string) (dom
 		// Ambiguous identities must not receive a note by guess.
 		return domain.NoteShare{}, domain.NewInvalidError("Several accounts use this email; sharing is not possible.")
 	}
+}
+
+func (r *NoteRepository) FindUserByID(ctx context.Context, userID string) (domain.NoteShare, error) {
+	var user domain.NoteShare
+	err := r.pool.QueryRow(ctx, `
+		select d.user_id, d.email, coalesce(nullif(p.display_name, ''), d.display_name), coalesce(p.avatar_key <> '', false)
+		from user_directory d left join user_profiles p on p.user_id = d.user_id where d.user_id = $1
+	`, userID).Scan(&user.UserID, &user.Email, &user.Name, &user.HasAvatar)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.NoteShare{}, domain.NewNotFoundError("This Paper user was not found.")
+	}
+	return user, err
+}
+
+func (r *NoteRepository) SearchUsers(ctx context.Context, userID, query string, limit int) ([]domain.NoteShare, error) {
+	pattern := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(query) + "%"
+	rows, err := r.pool.Query(ctx, `
+		select user_id, name from (
+			select d.user_id, coalesce(nullif(p.display_name, ''), d.display_name) as name
+			from user_directory d left join user_profiles p on p.user_id = d.user_id where d.user_id <> $1
+		) u where u.name ilike $2 or u.name ilike '% ' || $2 order by lower(u.name), u.user_id limit $3
+	`, userID, pattern, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.NoteShare, error) {
+		var user domain.NoteShare
+		err := row.Scan(&user.UserID, &user.Name)
+		return user, err
+	})
 }
 
 func (r *NoteRepository) Delete(ctx context.Context, ownerID, id string) error {
