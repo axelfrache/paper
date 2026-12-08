@@ -154,7 +154,7 @@ type SessionRepository interface {
 
 // LiveEvent is a realtime change fanned out to every replica.
 type LiveEvent struct {
-	// Kind is "update", "init", "awareness" or "resync" (the client must reload the document).
+	// Kind is "update", "init", "awareness", "message" or "resync" (the client must reload the document).
 	Kind   string
 	NoteID string
 	Epoch  string
@@ -162,6 +162,8 @@ type LiveEvent struct {
 	Data   []byte
 	// Origin identifies the connection that produced the event, so it is not echoed back.
 	Origin string
+	// Message is set for "message" events.
+	Message *domain.NoteMessage
 }
 
 // LiveState is the stored Yjs document of a note; an empty Epoch means none exists yet.
@@ -186,6 +188,10 @@ type LiveStore interface {
 	// Compact replaces the updates up to seq with a snapshot of the document.
 	Compact(ctx context.Context, noteID, epoch string, seq int64, snapshot []byte) error
 	Awareness(ctx context.Context, noteID string, data []byte, origin string) error
+	// ListMessages returns the latest discussion messages of a note, oldest first.
+	ListMessages(ctx context.Context, noteID string) ([]domain.NoteMessage, error)
+	// PostMessage stores a message and fans it out as a "message" event.
+	PostMessage(ctx context.Context, message domain.NoteMessage) (domain.NoteMessage, error)
 }
 
 // LinkPreviewer reads the preview of an external http(s) page without ever reaching private networks.

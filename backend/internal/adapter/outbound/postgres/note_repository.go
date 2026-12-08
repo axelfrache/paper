@@ -412,6 +412,8 @@ func (r *NoteRepository) migrate(ctx context.Context, legacyOwnerID string) erro
 		`create index if not exists note_shares_user_idx on note_shares(user_id)`,
 		// Shares made before invitations existed stay accepted.
 		`alter table note_shares add column if not exists accepted boolean not null default true`,
+		`create table if not exists note_messages (id bigserial primary key, note_id text not null references notes(id) on delete cascade, author_id text not null, author_name text not null, body text not null, created_at timestamptz not null default now())`,
+		`create index if not exists note_messages_note_idx on note_messages(note_id, id)`,
 		userDirectoryTable)
 	for _, statement := range statements[:2] {
 		if _, err := tx.Exec(ctx, statement); err != nil {

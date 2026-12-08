@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   PanelLeftClose,
   PanelLeftOpen,
+  MessageSquare,
   MoreHorizontal,
   ArrowLeft,
   Moon,
@@ -59,6 +60,9 @@ type NoteEditorProps = {
   onToggleFavorite: () => void;
   onDelete: () => void;
   onShare?: () => void;
+  /** Opens the discussion of a shared note. */
+  onDiscuss?: () => void;
+  discussionOpen?: boolean;
   /** People editing this note right now. */
   peers?: LivePeer[];
   onCaretChange?: (caret: Caret) => void;
@@ -129,6 +133,8 @@ export function NoteEditor({
   onToggleFavorite,
   onDelete,
   onShare,
+  onDiscuss,
+  discussionOpen = false,
   peers = [],
   onCaretChange,
   onDiagramPresence,
@@ -347,6 +353,8 @@ export function NoteEditor({
         favorite={note.favorite}
         ownerActions={ownsNote(note)}
         onShare={onShare}
+        onDiscuss={onDiscuss}
+        discussionOpen={discussionOpen}
         onExportMarkdown={() => downloadNoteMarkdown(note)}
         onExportPdf={() => void printNote(note)}
         presence={peers.length ? (
@@ -534,6 +542,8 @@ function EditorTopbar({
   disabledNoteActions = false,
   ownerActions = true,
   onShare,
+  onDiscuss,
+  discussionOpen,
   onExportMarkdown,
   onExportPdf,
   presence,
@@ -553,6 +563,8 @@ function EditorTopbar({
   disabledNoteActions?: boolean;
   ownerActions?: boolean;
   onShare?: () => void;
+  onDiscuss?: () => void;
+  discussionOpen?: boolean;
   onExportMarkdown?: () => void;
   onExportPdf?: () => void;
   presence?: ReactNode;
@@ -603,6 +615,18 @@ function EditorTopbar({
           <button className="topbar-button" onClick={onShare} aria-label="Share" title="Share">
             <Users size={14} strokeWidth={1.9} />
             <span>Share</span>
+          </button>
+        ) : null}
+        {onDiscuss ? (
+          <button
+            className={discussionOpen ? "topbar-button active" : "topbar-button"}
+            onClick={onDiscuss}
+            aria-label="Discussion"
+            aria-pressed={discussionOpen}
+            title="Discussion"
+          >
+            <MessageSquare size={14} strokeWidth={1.9} />
+            <span>Discuss</span>
           </button>
         ) : null}
         {ownerActions ? <button
@@ -657,6 +681,11 @@ function EditorTopbar({
           {onShare ? (
             <button role="menuitem" onClick={() => run(onShare)}>
               Share
+            </button>
+          ) : null}
+          {onDiscuss ? (
+            <button role="menuitem" onClick={() => run(onDiscuss)}>
+              {discussionOpen ? "Hide discussion" : "Discussion"}
             </button>
           ) : null}
           {ownerActions ? <button

@@ -45,15 +45,16 @@ func NewLiveHandler(live *service.Live, auth port.AuthService, allowedOrigins []
 
 // liveMessage is the JSON frame exchanged with the browser. Yjs payloads are base64 ([]byte).
 type liveMessage struct {
-	Type    string   `json:"t"`
-	Epoch   string   `json:"e,omitempty"`
-	Seq     int64    `json:"s,omitempty"`
-	Update  []byte   `json:"u,omitempty"`
-	Updates [][]byte `json:"us,omitempty"`
-	Title   string   `json:"title,omitempty"`
-	Content string   `json:"content,omitempty"`
-	Role    string   `json:"role,omitempty"`
-	Message string   `json:"m,omitempty"`
+	Type    string          `json:"t"`
+	Epoch   string          `json:"e,omitempty"`
+	Seq     int64           `json:"s,omitempty"`
+	Update  []byte          `json:"u,omitempty"`
+	Updates [][]byte        `json:"us,omitempty"`
+	Title   string          `json:"title,omitempty"`
+	Content string          `json:"content,omitempty"`
+	Role    string          `json:"role,omitempty"`
+	Message string          `json:"m,omitempty"`
+	Chat    *noteMessageDTO `json:"chat,omitempty"`
 }
 
 func (h *LiveHandler) Serve(w stdhttp.ResponseWriter, r *stdhttp.Request) {
@@ -129,6 +130,9 @@ func eventMessage(event port.LiveEvent) liveMessage {
 	switch event.Kind {
 	case "awareness":
 		return liveMessage{Type: "aw", Update: event.Data}
+	case "message":
+		dto := newNoteMessageDTO(*event.Message)
+		return liveMessage{Type: "msg", Chat: &dto}
 	case "update", "init":
 		return liveMessage{Type: "update", Epoch: event.Epoch, Seq: event.Seq, Update: event.Data}
 	default:
@@ -216,6 +220,35 @@ func (h *LiveHandler) readLoop(ctx context.Context, conn *websocket.Conn, noteID
 			}
 		}
 	}
+}
+
+func (h *LiveHandler) ListMessages(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	messages, err := h.live.Messages(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	out := make([]noteMessageDTO, 0, len(messages))
+	for _, message := range messages {
+		out = append(out, newNoteMessageDTO(message))
+	}
+	writeJSON(w, stdhttp.StatusOK, out)
+}
+
+func (h *LiveHandler) PostMessage(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var dto struct {
+		Body string `json:"body"`
+	}
+	if err := decodeJSON(w, r, &dto); err != nil {
+		writeError(w, err)
+		return
+	}
+	message, err := h.live.PostMessage(r.Context(), r.PathValue("id"), dto.Body)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusCreated, newNoteMessageDTO(message))
 }
 
 func publicMessage(err error) string {

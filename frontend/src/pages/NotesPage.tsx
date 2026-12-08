@@ -15,8 +15,9 @@ import { Sidebar, type ViewKey } from "../components/Sidebar";
 import { FolderNav } from "../components/FolderNav";
 import { FolderDialog, folderColors, type FolderDialogState } from "../components/FolderDialog";
 import { ShareDialog } from "../components/ShareDialog";
-import { listFolders, saveFolder, deleteFolder, moveNotes } from "../lib/api";
-import type { Folder, NoteMove } from "../types/note";
+import { listFolders, saveFolder, deleteFolder, moveNotes, listMessages, postMessage } from "../lib/api";
+import { NoteDiscussion } from "../components/NoteDiscussion";
+import type { Folder, NoteMessage, NoteMove } from "../types/note";
 import { Folder as FolderIcon, ChevronDown } from "lucide-react";
 import { clearThreads } from "../lib/chatStorage";
 import { AssistantPanel } from "../components/AssistantPanel";
@@ -93,6 +94,8 @@ export function NotesPage({
   const [folderScope, setFolderScope] = useState<string | null | undefined>(undefined);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [discussionOpen, setDiscussionOpen] = useState(false);
+  const [messages, setMessages] = useState<NoteMessage[]>([]);
   const [moveUndo, setMoveUndo] = useState<NoteMove[] | null>(null);
   const [deleteUndo, setDeleteUndo] = useState<DeletedNotesAction | null>(null);
   const [moving, setMoving] = useState(false);
@@ -359,6 +362,10 @@ export function NotesPage({
 
   const liveRef = useRef<{ id: string; session: LiveNote } | null>(null);
   const [peers, setPeers] = useState<LivePeer[]>([]);
+  // Messages may arrive both from the socket and as the answer to our own post.
+  const addMessage = useCallback((message: NoteMessage) => {
+    setMessages((current) => (current.some((item) => item.id === message.id) ? current : [...current, message]));
+  }, []);
 
   const patchNote = useCallback(
     (id: string, fields: Partial<Note>) => {
@@ -403,14 +410,20 @@ export function NotesPage({
         if (canEditNote(next)) persist(next);
       },
       onPeers: setPeers,
+      onMessage: addMessage,
+      // Every (re)sync reloads the thread, so messages sent while offline are not missed.
+      onStatus: (status) => {
+        if (status === "live") listMessages(liveNoteId).then(setMessages, () => undefined);
+      },
     });
     liveRef.current = { id: liveNoteId, session };
     return () => {
       session.destroy();
       liveRef.current = null;
       setPeers([]);
+      setMessages([]);
     };
-  }, [liveNoteId, user.id, user.name, user.email, persist]);
+  }, [liveNoteId, user.id, user.name, user.email, persist, addMessage]);
 
   const restoreActiveDraft = useCallback(
     (draft: NoteDraft) => {
@@ -1203,6 +1216,8 @@ export function NotesPage({
           onToggleFavorite={toggleFavorite}
           onDelete={() => void handleDelete()}
           onShare={() => setShareOpen(true)}
+          onDiscuss={liveNoteId ? () => setDiscussionOpen((open) => !open) : undefined}
+          discussionOpen={discussionOpen}
           peers={peers}
           onCaretChange={(caret) => liveRef.current?.session.setCaret(caret)}
           onDiagramPresence={(diagram) => liveRef.current?.session.setDiagram(diagram)}
@@ -1219,6 +1234,16 @@ export function NotesPage({
           aiEnabled={aiEnabled}
           theme={theme}
         />
+
+        {discussionOpen && liveNoteId && activeNote ? (
+          <NoteDiscussion
+            note={activeNote}
+            messages={messages}
+            currentUserId={user.id}
+            onSend={async (body) => addMessage(await postMessage(activeNote.id, body))}
+            onClose={() => setDiscussionOpen(false)}
+          />
+        ) : null}
 
         {aiEnabled && (
           <AssistantPanel
