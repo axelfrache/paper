@@ -2133,3 +2133,47 @@ describe("List nesting", () => {
     expect(valueFrom(host)).toBe("pl    ain");
   });
 });
+
+describe("formatted clipboard paste", () => {
+  function paste(editor: Element, plain: string, html: string) {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: {
+      files: [], getData: (type: string) => type === "text/html" ? html : type === "text/plain" ? plain : "",
+    } });
+    editor.dispatchEvent(event);
+  }
+  it("converts HTML formatting on regular paste", () => {
+    const host = mount("");
+    const editor = editorFrom(host);
+    act(() => { editor.focus(); placeCaret(editor, { line: 0, col: 0 }); paste(editor, "Hello", "<p><strong>Hello</strong></p>"); });
+    expect(valueFrom(host)).toBe("**Hello**");
+  });
+  it.each(["ctrlKey", "metaKey"])("pastes plain text with Shift and %s, then resets", (modifier) => {
+    const host = mount("");
+    const editor = editorFrom(host);
+    act(() => {
+      editor.focus(); placeCaret(editor, { line: 0, col: 0 });
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "v", [modifier]: true, shiftKey: true, bubbles: true, cancelable: true }));
+      paste(editor, "Hello", "<strong>Hello</strong>");
+    });
+    expect(valueFrom(host)).toBe("Hello");
+    act(() => { placeCaret(editor, { line: 0, col: 5 }); paste(editor, " World", " <em>World</em>"); });
+    expect(valueFrom(host)).toBe("Hello *World*");
+  });
+  it("uses literal text inside code blocks", () => {
+    const host = mount("```js\n\n```");
+    const editor = editorFrom(host);
+    act(() => { editor.focus(); placeCaret(editor, { line: 1, col: 0 }); paste(editor, "const x = 1", "<b>const x = 1</b>"); });
+    expect(valueFrom(host)).toContain("\nconst x = 1\n");
+  });
+  it("replaces a selection with a plain URL on Shift paste", () => {
+    const host = mount("Hello");
+    const editor = editorFrom(host);
+    act(() => {
+      editor.focus(); placeSelection(editor, { start: { line: 0, col: 0 }, end: { line: 0, col: 5 } });
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "v", ctrlKey: true, shiftKey: true, bubbles: true }));
+      paste(editor, "https://example.com", '<a href="https://example.com">Example</a>');
+    });
+    expect(valueFrom(host)).toBe("https://example.com");
+  });
+});

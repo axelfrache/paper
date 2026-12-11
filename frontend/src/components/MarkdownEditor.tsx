@@ -1,3 +1,4 @@
+import { clipboardHtmlToMarkdown } from "../lib/markdown/clipboard";
 import { createPortal } from "react-dom";
 import { codeLines } from "../lib/markdown/fences";
 import { disposeMermaidPreviews, syncMermaidPreviews } from "../lib/mermaid";
@@ -268,6 +269,7 @@ function ProjectedMarkdownEditor({
   onCaretChange,
 }: MarkdownEditorProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const plainPasteRef = useRef(false);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const slashBodyRef = useRef<HTMLDivElement | null>(null);
@@ -696,6 +698,7 @@ function ProjectedMarkdownEditor({
     if (event.target instanceof Element && event.target.closest("button")) return;
     if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     const meta = event.metaKey || event.ctrlKey;
+    plainPasteRef.current = meta && event.shiftKey && event.key.toLowerCase() === "v";
     const lines = value.split("\n");
     const lineText = (index: number) => lines[index] ?? "";
     const isResource = (index: number) => Boolean(resourceLineAt(value, index));
@@ -1103,6 +1106,7 @@ function ProjectedMarkdownEditor({
   };
 
   const handleBlur = (event: React.FocusEvent<HTMLDivElement>) => {
+    plainPasteRef.current = false;
     // Replacing a focused block button fires blur synchronously during reconciliation.
     // Do not re-enter the renderer from a descendant's blur.
     if (event.target !== event.currentTarget) return;
@@ -1367,7 +1371,9 @@ function ProjectedMarkdownEditor({
       ? { line: selectedResourceLine + 1, col: 0 }
       : getCaret(editorRef.current) ?? { line: 0, col: 0 };
 
-    const image = Array.from(event.clipboardData.files ?? []).find((file) => file.type.startsWith("image/"));
+    const plainOnly = plainPasteRef.current || codeLines(value.split("\n"))[caret.line] === "code";
+    plainPasteRef.current = false;
+    const image = !plainOnly && Array.from(event.clipboardData.files ?? []).find((file) => file.type.startsWith("image/"));
     if (image) {
       event.preventDefault();
       setSlash(null);
@@ -1379,7 +1385,7 @@ function ProjectedMarkdownEditor({
 
     const html = event.clipboardData.getData("text/html");
     const plain = event.clipboardData.getData("text/plain");
-    const resourceLine = resourceLineFromHtml(html) ?? resourceLineFromPlainText(plain);
+    const resourceLine = plainOnly ? null : resourceLineFromHtml(html) ?? resourceLineFromPlainText(plain);
     if (resourceLine) {
       event.preventDefault();
       setSlash(null);
@@ -1394,10 +1400,11 @@ function ProjectedMarkdownEditor({
     setSelectionToolbar(null);
     setSelectedResourceLine(null);
     const range = resourceSelected ? { start: caret, end: caret } : getSelectionRange(editorRef.current) ?? { start: caret, end: caret };
+    const pasted = !plainOnly && html ? clipboardHtmlToMarkdown(html) || plain : plain;
     const trimmed = plain.trim();
-    const next = !isCollapsedRange(range) && safeHref(trimmed)
+    const next = !plainOnly && !isCollapsedRange(range) && safeHref(trimmed)
       ? wrapLinkWithHref(value, range, trimmed)
-      : insertText(value, range, plain);
+      : insertText(value, range, pasted);
     setSource(next.value, next.caret);
   };
 
@@ -1532,6 +1539,7 @@ function ProjectedMarkdownEditor({
         onInput={handleInput}
         onKeyDown={handleKeyDown}
         onKeyUp={(event) => {
+          plainPasteRef.current = false;
           if (event.target instanceof Element && event.target.closest("button")) return;
           if (composingRef.current) return;
           if (selectedResourceLine === null) {
