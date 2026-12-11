@@ -59,7 +59,7 @@ func TestStructuredChatUsesDraftAndVerifiesCitations(t *testing.T) {
 	}
 }
 
-func TestStructuredChatRejectsInventedQuotesAndRevokedSources(t *testing.T) {
+func TestStructuredChatDropsInventedQuotesAndRejectsRevokedSources(t *testing.T) {
 	for _, revoke := range []bool{false, true} {
 		t.Run(map[bool]string{false: "quote", true: "revocation"}[revoke], func(t *testing.T) {
 			repo := memory.NewNoteRepository()
@@ -74,9 +74,12 @@ func TestStructuredChatRejectsInventedQuotesAndRevokedSources(t *testing.T) {
 				}
 				return textProposal("Answer", []domain.ChatCitation{{NoteID: note.ID, Quote: quote}}), nil
 			}
-			_, err := NewNote(repo, ai).Chat(ctx, domain.ChatRequest{Scope: "note", NoteID: note.ID, Messages: []domain.ChatMessage{{Role: "user", Content: "Read"}}})
-			if err == nil {
-				t.Fatal("accepted invalid source")
+			answer, err := NewNote(repo, ai).Chat(ctx, domain.ChatRequest{Scope: "note", NoteID: note.ID, Messages: []domain.ChatMessage{{Role: "user", Content: "Read"}}})
+			if revoke && err == nil {
+				t.Fatal("accepted a revoked source")
+			}
+			if !revoke && (err != nil || len(answer.Citations) != 0 || len(answer.SourceIDs) != 0) {
+				t.Fatalf("invented quote was not dropped: %#v %v", answer, err)
 			}
 		})
 	}

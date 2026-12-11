@@ -153,8 +153,11 @@ func (s *Note) structuredChat(ctx context.Context, assistant port.Conversational
 	}
 	cited := map[string]bool{}
 	for _, citation := range proposal.Citations {
+		// Models often reword what they quote. Only exact passages are shown;
+		// the others are dropped rather than costing the user the whole answer.
 		if citation.Quote == "" || len(citation.Quote) > 2000 || !reads.contains(citation.NoteID, citation.Quote) {
-			return domain.ChatAnswer{}, domain.NewAIError(502, "The assistant returned a citation that could not be verified. Please try again.")
+			slog.WarnContext(ctx, "paper_ai_citation_dropped")
+			continue
 		}
 		if len(answer.Citations) < maxCitations {
 			answer.Citations = append(answer.Citations, citation)
