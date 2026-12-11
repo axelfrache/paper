@@ -35,6 +35,9 @@ func (c *Client) Chat(ctx context.Context, req domain.AssistantRequest) (domain.
 	payload := map[string]any{"model": fallback(model, "llama3.1"), "messages": req.Messages, "max_tokens": 4096, "temperature": 0.2}
 	if gateway {
 		payload["mcp_enabled"] = false
+		// Reasoning models spend this budget on thinking before the answer, so
+		// a small one truncates even a short rewrite.
+		payload["max_tokens"] = 16384
 	}
 	if len(req.Tools) > 0 {
 		payload["tools"] = req.Tools

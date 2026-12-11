@@ -35,7 +35,9 @@ func writeError(w stdhttp.ResponseWriter, err error) {
 		case domain.KindUnsupportedMedia:
 			status = stdhttp.StatusUnsupportedMediaType
 		case domain.KindAIUnavailable:
-			status = stdhttp.StatusBadGateway
+			// Not 502 or 504: CDNs such as Cloudflare replace those bodies with
+			// their own error page, which hides the message from the user.
+			status = stdhttp.StatusServiceUnavailable
 			if appErr.Status >= 400 && appErr.Status < 500 {
 				status = stdhttp.StatusBadRequest
 			}

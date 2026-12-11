@@ -70,7 +70,11 @@ func (s *Note) structuredChat(ctx context.Context, assistant port.Conversational
 	call := func(request domain.AssistantRequest) (domain.AssistantResponse, error) {
 		started := time.Now()
 		response, err := assistant.Chat(ctx, request)
-		slog.InfoContext(ctx, "paper_ai_chat", "model", response.Model, "fallback_used", response.FallbackUsed, "duration_ms", time.Since(started).Milliseconds(), "tool_calls", len(response.Message.ToolCalls), "success", err == nil)
+		attributes := []any{"model", response.Model, "fallback_used", response.FallbackUsed, "duration_ms", time.Since(started).Milliseconds(), "tool_calls", len(response.Message.ToolCalls), "success", err == nil}
+		if err != nil {
+			attributes = append(attributes, "error", err.Error())
+		}
+		slog.InfoContext(ctx, "paper_ai_chat", attributes...)
 		return response, err
 	}
 	var proposal assistantProposal
