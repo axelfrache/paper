@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/axelfrache/paper/backend/internal/core/port"
@@ -241,6 +242,7 @@ func rankNotes(query string, notes []domain.Note) []domain.Note {
 
 func queryWords(query string) []string {
 	stop := map[string]bool{
+		"les": true, "des": true, "une": true, "dans": true, "pour": true, "avec": true, "sur": true, "que": true, "qui": true, "est": true, "mes": true, "mon": true, "aux": true,
 		"about": true, "again": true, "are": true, "could": true, "did": true,
 		"does": true, "for": true, "from": true, "have": true, "how": true,
 		"need": true, "note": true, "notes": true, "that": true, "the": true,
@@ -248,7 +250,7 @@ func queryWords(query string) []string {
 		"with": true, "would": true,
 	}
 	fields := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
-		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
 	})
 	words := make([]string, 0, len(fields))
 	for _, field := range fields {

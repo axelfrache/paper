@@ -302,7 +302,12 @@ export function chatWithPaper(
   payload: import("./paperChat").ChatRequest,
   signal: AbortSignal,
 ) {
-  return request<{ text: string; sourceIds: string[] }>(
+  return request<{
+    text: string;
+    sourceIds: string[];
+    consultedSourceIds?: string[];
+    citations?: { noteId: string; quote: string }[];
+  }>(
     "/api/ai/chat",
     {
       method: "POST",
@@ -333,5 +338,7 @@ export type LinkPreview = {
 };
 
 export function getLinkPreview(url: string) {
-  return request<LinkPreview>(`/api/link-preview?url=${encodeURIComponent(url)}`);
+  return request<LinkPreview>(
+    `/api/link-preview?url=${encodeURIComponent(url)}`,
+  );
 }

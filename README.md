@@ -34,6 +34,8 @@ See [.env.example](.env.example) for all settings. Docker Compose reads `.env`: 
 | Images | `STORAGE_PROVIDER`: `filesystem` (default) or `s3` |
 | AI | `AI_PROVIDER`: unset (disabled), `ollama`, `openai-compatible`, or `ai-gateway`: configure `AI_BASE_URL`, `AI_MODEL`, and `AI_API_KEY` as needed |
 
+Ask Paper uses chat completions with tool calling and JSON-schema responses on `openai-compatible` and `ai-gateway`, so the chosen model must support both. In the all-notes scope the model searches and reads notes through read-only tools that Paper runs with the current user's permissions, and every quoted passage is checked against what was actually sent. With `ai-gateway`, use a gateway version that exposes `GET /v1/capabilities` (client-managed tools); Paper refuses to send notes to an older one. `ollama` keeps the single-prompt behaviour.
+
 The default `dev` authentication provides a single local user without login. For a public deployment, use `local` or `oidc`, set a strong `AUTH_SESSION_SECRET`, configure `AUTH_PUBLIC_URL`, and enable `AUTH_COOKIE_SECURE` over HTTPS. OIDC also requires the identity-provider settings listed in `.env.example`.
 
 AI conversations stay in memory until reload and responses do not stream. Applying a response is explicit, supports undo, and checks for conflicting edits to the affected fields.

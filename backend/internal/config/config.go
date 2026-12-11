@@ -172,7 +172,7 @@ func defaultModel(provider string) string {
 	case "openai-compatible":
 		return "llama3.1"
 	default:
-		return "ai-gateway:json"
+		return "ai-gateway:auto"
 	}
 }
 

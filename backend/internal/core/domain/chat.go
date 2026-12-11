@@ -6,6 +6,7 @@ type ChatMessage struct {
 }
 
 type ChatContext struct {
+	NoteID  string   `json:"noteId,omitempty"`
 	Title   string   `json:"title"`
 	Content string   `json:"content"`
 	Tags    []string `json:"tags"`
@@ -22,8 +23,11 @@ type ChatRequest struct {
 }
 
 type ChatAnswer struct {
-	Text      string   `json:"text"`
-	SourceIDs []string `json:"sourceIds"`
+	Citations          []ChatCitation `json:"citations,omitempty"`
+	ConsultedSourceIDs []string       `json:"consultedSourceIds,omitempty"`
+	Operation          string         `json:"operation,omitempty"`
+	Text               string         `json:"text"`
+	SourceIDs          []string       `json:"sourceIds"`
 }
 
 type ChatTitleRequest struct {

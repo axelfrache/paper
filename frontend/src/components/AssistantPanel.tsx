@@ -403,7 +403,11 @@ export function AssistantPanel({
                 {thread.context.scope === "all" &&
                   turn.sourceIds.length > 0 && (
                     <div className="assistant-sources">
-                      <small>Notes consulted</small>
+                      <small>
+                        {turn.consultedSourceIds
+                          ? "Notes cited"
+                          : "Notes consulted"}
+                      </small>
                       {turn.sourceIds.map((id) => (
                         <button
                           type="button"
@@ -416,6 +420,32 @@ export function AssistantPanel({
                         </button>
                       ))}
                     </div>
+                  )}
+                {turn.citations && turn.citations.length > 0 && (
+                  <details className="assistant-citations">
+                    <summary>Source passages ({turn.citations.length})</summary>
+                    {turn.citations.map((citation, index) => (
+                      <blockquote key={`${citation.noteId}-${index}`}>
+                        <button
+                          type="button"
+                          disabled={
+                            !notes.some((note) => note.id === citation.noteId)
+                          }
+                          onClick={() => onOpenNote(citation.noteId)}
+                        >
+                          {notes.find((note) => note.id === citation.noteId)
+                            ?.title || "Unavailable note"}
+                        </button>
+                        <p>{citation.quote}</p>
+                      </blockquote>
+                    ))}
+                  </details>
+                )}
+                {turn.consultedSourceIds &&
+                  turn.consultedSourceIds.length > 0 && (
+                    <small className="assistant-consulted-count">
+                      {turn.consultedSourceIds.length} notes consulted
+                    </small>
                   )}
                 {turn.snapshot && (
                   <div className="assistant-suggestion">

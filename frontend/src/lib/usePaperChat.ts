@@ -248,6 +248,8 @@ export function usePaperChat(notes: Note[], userId?: string) {
                   ...proposal,
                   action: proposal.operation ? undefined : item.action,
                   sourceIds: response.sourceIds ?? [],
+                  consultedSourceIds: response.consultedSourceIds,
+                  citations: response.citations,
                 }
               : item,
           ),

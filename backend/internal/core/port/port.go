@@ -198,3 +198,13 @@ type LiveStore interface {
 type LinkPreviewer interface {
 	Preview(ctx context.Context, rawURL string) (domain.LinkPreview, error)
 }
+
+type ConversationalAssistant interface {
+	Chat(context.Context, domain.AssistantRequest) (domain.AssistantResponse, error)
+	ChatEnabled() bool
+	ChatBudget() time.Duration
+}
+
+type AINoteSearch interface {
+	SearchAI(context.Context, string, string, int) ([]domain.Note, error)
+}

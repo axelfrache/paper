@@ -114,7 +114,7 @@ func (c *Client) assistWithGateway(ctx context.Context, prompt string, action do
 	}
 
 	payload := generateRequest{
-		Model:  fallback(c.model, "ai-gateway:json"),
+		Model:  fallback(c.model, "ai-gateway:auto"),
 		Prompt: prompt,
 	}
 	raw, err := c.postJSON(ctx, c.baseURL+"/v1/generate", payload, true)
@@ -194,9 +194,22 @@ func (c *Client) postJSON(ctx context.Context, url string, payload any, auth boo
 	}
 	defer resp.Body.Close()
 
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if readErr != nil || len(raw) > 4<<20 {
+		return nil, domain.NewAIError(http.StatusBadGateway, "The AI service returned an invalid response.")
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, domain.NewAIError(resp.StatusCode, "The AI provider rejected the request.")
+		message := "The AI provider rejected the request."
+		if resp.StatusCode == http.StatusTooManyRequests {
+			message = "The AI service is busy. Please try again shortly."
+		}
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			message = "The AI service credentials or permissions are invalid."
+		}
+		if resp.StatusCode == http.StatusGatewayTimeout {
+			message = "The AI service took too long to respond."
+		}
+		return nil, domain.NewAIError(resp.StatusCode, "%s", message)
 	}
 	return raw, nil
 }

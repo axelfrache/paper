@@ -395,6 +395,8 @@ func (r *NoteRepository) migrate(ctx context.Context, legacyOwnerID string) erro
 			created_at timestamptz not null
 		)
 	`, `create index if not exists notes_owner_updated_idx on notes (owner_id, updated_at desc)`,
+		`create index if not exists notes_ai_french_idx on notes using gin(to_tsvector('french', title || ' ' || content || ' ' || tags::text))`,
+		`create index if not exists notes_ai_simple_idx on notes using gin(to_tsvector('simple', title || ' ' || content || ' ' || tags::text))`,
 		`create index if not exists note_images_owner_idx on note_images (owner_id, id)`, `
 		insert into note_images (id, note_id, owner_id, storage_key, name, content_type, size, created_at)
 		select found[1], notes.id, notes.owner_id, 'images/' || found[1], found[1], '', 0, notes.created_at
@@ -474,4 +476,29 @@ func cloneTags(tags []string) []string {
 	out := make([]string, len(tags))
 	copy(out, tags)
 	return out
+}
+
+func (r *NoteRepository) SearchAI(ctx context.Context, userID, query string, limit int) ([]domain.Note, error) {
+	if limit < 1 || limit > 8 {
+		limit = 8
+	}
+	rows, err := r.pool.Query(ctx, `select `+noteColumns+` `+noteAccess+`
+ and (to_tsvector('french', n.title || ' ' || n.content || ' ' || n.tags::text) @@ plainto_tsquery('french', $2)
+ or to_tsvector('simple', n.title || ' ' || n.content || ' ' || n.tags::text) @@ plainto_tsquery('simple', $2))
+ order by (ts_rank_cd(to_tsvector('french', n.title), plainto_tsquery('french', $2))*3
+ + ts_rank_cd(to_tsvector('french', n.content), plainto_tsquery('french', $2))) desc, n.updated_at desc
+ limit $3`, userID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	notes := []domain.Note{}
+	for rows.Next() {
+		note, err := scanNote(rows, "")
+		if err != nil {
+			return nil, err
+		}
+		notes = append(notes, note)
+	}
+	return notes, rows.Err()
 }

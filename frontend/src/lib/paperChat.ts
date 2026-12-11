@@ -133,6 +133,8 @@ export type ChatTurn = {
   status: "loading" | "ready" | "error" | "cancelled";
   error?: string;
   sourceIds: string[];
+  consultedSourceIds?: string[];
+  citations?: { noteId: string; quote: string }[];
   action?: AIAction;
   snapshot?: ChatSnapshot;
   selection?: ChatSelection;
