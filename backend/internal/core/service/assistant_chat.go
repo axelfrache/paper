@@ -73,15 +73,22 @@ func (s *Note) structuredChat(ctx context.Context, assistant port.Conversational
 		slog.InfoContext(ctx, "paper_ai_chat", "model", response.Model, "fallback_used", response.FallbackUsed, "duration_ms", time.Since(started).Milliseconds(), "tool_calls", len(response.Message.ToolCalls), "success", err == nil)
 		return response, err
 	}
+	var proposal assistantProposal
+	answered := false
 	if req.Scope == "all" {
-		messages[0].Content += " Use search_notes then read_note to investigate missing context. Read additional pages only when needed. Search results are discovery hints, not full notes. Tools are read-only and restricted to the current user's accessible notes."
+		messages[0].Content += " When you have enough information, call answer exactly once with your final proposal instead of replying in plain text. Use search_notes then read_note to investigate missing context. Read additional pages only when needed. Search results are discovery hints, not full notes. Tools are read-only and restricted to the current user's accessible notes."
 		calls := 0
-		for round := 0; round < 4; round++ {
-			response, err := call(domain.AssistantRequest{Messages: messages, Tools: assistantTools})
+		for round := 0; round < 4 && !answered; round++ {
+			response, err := call(domain.AssistantRequest{Messages: messages, Tools: libraryTools})
 			if err != nil {
 				return domain.ChatAnswer{}, err
 			}
 			if len(response.Message.ToolCalls) == 0 {
+				break
+			}
+			if arguments, ok := answerArguments(response.Message.ToolCalls); ok {
+				// An unusable answer falls back to the schema-constrained call below.
+				proposal, answered = parseAnswer(arguments)
 				break
 			}
 			message := response.Message
@@ -110,17 +117,18 @@ func (s *Note) structuredChat(ctx context.Context, assistant port.Conversational
 			}
 		}
 	}
-	messages = append(messages, domain.AssistantMessage{Role: "user", Content: "Now return the final proposal matching the response schema. Use only the evidence already supplied. If evidence is insufficient, say so. Include citations only for exact passages you actually used. Do not call tools."})
-	response, err := call(domain.AssistantRequest{Messages: messages, Schema: proposalSchema})
-	if err != nil {
-		return domain.ChatAnswer{}, err
-	}
-	if len(response.Message.ToolCalls) > 0 {
-		return domain.ChatAnswer{}, domain.NewAIError(502, "The assistant did not return a final proposal.")
-	}
-	var proposal assistantProposal
-	if err := decodeStrictJSON(response.Message.Content, &proposal); err != nil {
-		return domain.ChatAnswer{}, domain.NewAIError(502, "The assistant returned an invalid proposal. Please try again.")
+	if !answered {
+		messages = append(messages, domain.AssistantMessage{Role: "user", Content: "Now return the final proposal matching the response schema. Use only the evidence already supplied. If evidence is insufficient, say so. Include citations only for exact passages you actually used. Do not call tools."})
+		response, err := call(domain.AssistantRequest{Messages: messages, Schema: proposalSchema})
+		if err != nil {
+			return domain.ChatAnswer{}, err
+		}
+		if len(response.Message.ToolCalls) > 0 {
+			return domain.ChatAnswer{}, domain.NewAIError(502, "The assistant did not return a final proposal.")
+		}
+		if err := decodeStrictJSON(response.Message.Content, &proposal); err != nil {
+			return domain.ChatAnswer{}, domain.NewAIError(502, "The assistant returned an invalid proposal. Please try again.")
+		}
 	}
 	answer := domain.ChatAnswer{SourceIDs: []string{}, ConsultedSourceIDs: []string{}}
 	for _, id := range reads.order {
@@ -193,4 +201,25 @@ func validateAssistantDiagram(diagram assistantDiagram) error {
 		}
 	}
 	return nil
+}
+
+func answerArguments(calls []domain.AssistantToolCall) (string, bool) {
+	for _, call := range calls {
+		if call.Type == "function" && call.Function.Name == answerToolName {
+			return call.Function.Arguments, true
+		}
+	}
+	return "", false
+}
+
+func parseAnswer(arguments string) (assistantProposal, bool) {
+	var proposal assistantProposal
+	if len(arguments) > 200000 || decodeStrictJSON(arguments, &proposal) != nil {
+		return assistantProposal{}, false
+	}
+	if proposal.Kind != "text" || strings.TrimSpace(proposal.Text) == "" || len(proposal.Diagram.Nodes) > 0 || len(proposal.Diagram.Edges) > 0 {
+		return assistantProposal{}, false
+	}
+	proposal.Diagram.Mode = "none"
+	return proposal, true
 }

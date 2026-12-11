@@ -18,6 +18,32 @@ var assistantTools = json.RawMessage(`[
  {"type":"function","function":{"name":"get_linked_notes","description":"Find accessible notes referenced by wiki links in a note. Returns IDs and titles; use read_note for their content.","parameters":{"type":"object","additionalProperties":false,"required":["noteId"],"properties":{"noteId":{"type":"string"}}}}}
 ]`)
 
+const answerToolName = "answer"
+
+// libraryTools adds an answer tool to the read tools, so a model that is done
+// searching delivers its proposal without a second generation.
+var libraryTools = withAnswerTool(assistantTools, proposalSchema)
+
+func withAnswerTool(tools, schema json.RawMessage) json.RawMessage {
+	var list []json.RawMessage
+	if err := json.Unmarshal(tools, &list); err != nil {
+		panic(err)
+	}
+	answer, err := json.Marshal(map[string]any{"type": "function", "function": map[string]any{
+		"name":        answerToolName,
+		"description": "Deliver the final proposal. Use kind text with an empty diagram of mode none.",
+		"parameters":  schema,
+	}})
+	if err != nil {
+		panic(err)
+	}
+	merged, err := json.Marshal(append(list, answer))
+	if err != nil {
+		panic(err)
+	}
+	return merged
+}
+
 type assistantReads struct {
 	repo     port.NoteRepository
 	userID   string

@@ -151,3 +151,31 @@ func TestSelectionDoesNotEnableBroaderTools(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAnswerToolAvoidsASecondGeneration(t *testing.T) {
+	for _, usable := range []bool{true, false} {
+		repo := memory.NewNoteRepository()
+		ctx := domain.ContextWithUser(context.Background(), domain.User{ID: "one"})
+		ai := &conversationStub{}
+		ai.respond = func(_ context.Context, req domain.AssistantRequest) (domain.AssistantResponse, error) {
+			if len(req.Tools) == 0 {
+				return textProposal("Fallback", nil), nil
+			}
+			if !strings.Contains(string(req.Tools), `"name":"answer"`) {
+				t.Fatal("answer tool not offered")
+			}
+			if usable {
+				return toolCall("answer", `{"kind":"text","text":"Direct","citations":[]}`), nil
+			}
+			return toolCall("answer", `{"text":`), nil
+		}
+		answer, err := NewNote(repo, ai).Chat(ctx, domain.ChatRequest{Scope: "all", Messages: []domain.ChatMessage{{Role: "user", Content: "Anything"}}})
+		want, calls := "Direct", 1
+		if !usable {
+			want, calls = "Fallback", 2
+		}
+		if err != nil || answer.Text != want || len(ai.requests) != calls {
+			t.Fatalf("usable=%t: %#v %v after %d calls", usable, answer, err, len(ai.requests))
+		}
+	}
+}
