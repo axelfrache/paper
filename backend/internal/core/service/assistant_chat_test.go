@@ -179,3 +179,23 @@ func TestAnswerToolAvoidsASecondGeneration(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraCitationsNeverRejectAnAnswer(t *testing.T) {
+	for action, want := range map[domain.AIAction]int{"": maxCitations, domain.AIActionImproveClarity: 0} {
+		repo := memory.NewNoteRepository()
+		ctx := domain.ContextWithUser(context.Background(), domain.User{ID: "one"})
+		note, _ := repo.Create(ctx, "one", domain.NoteDraft{Content: "Known text"})
+		ai := &conversationStub{}
+		ai.respond = func(context.Context, domain.AssistantRequest) (domain.AssistantResponse, error) {
+			citations := make([]domain.ChatCitation, maxCitations+5)
+			for i := range citations {
+				citations[i] = domain.ChatCitation{NoteID: note.ID, Quote: "Known text"}
+			}
+			return textProposal("Answer", citations), nil
+		}
+		answer, err := NewNote(repo, ai).Chat(ctx, domain.ChatRequest{Scope: "note", NoteID: note.ID, Action: action, Messages: []domain.ChatMessage{{Role: "user", Content: "Read"}}})
+		if err != nil || len(answer.Citations) != want {
+			t.Fatalf("action %q: %d citations, %v", action, len(answer.Citations), err)
+		}
+	}
+}
