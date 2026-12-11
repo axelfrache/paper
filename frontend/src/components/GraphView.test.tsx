@@ -628,12 +628,7 @@ describe("Graph exploration controls", () => {
   });
   it("highlights neighbors and hides secondary labels at low zoom", () => {
     const svg = mount(chain);
-    expect(
-      host.querySelector('[data-note-id="c"]')?.classList.contains("is-dimmed"),
-    ).toBe(true);
-    expect(
-      host.querySelector('[data-note-id="b"]')?.classList.contains("is-dimmed"),
-    ).toBe(false);
+    expect(host.querySelectorAll(".graph-node.is-dimmed")).toHaveLength(0);
     for (let i = 0; i < 3; i++) key(svg, "-");
     expect(
       host.querySelector<SVGTextElement>('[data-note-id="c"] text')!.style
@@ -651,6 +646,9 @@ describe("Graph exploration controls", () => {
     expect(
       host.querySelector('[data-note-id="d"]')?.classList.contains("is-dimmed"),
     ).toBe(false);
+    expect(
+      host.querySelector('[data-note-id="a"]')?.classList.contains("is-dimmed"),
+    ).toBe(true);
   });
   it("explains empty filtered views and restores all notes", () => {
     mount(chain);

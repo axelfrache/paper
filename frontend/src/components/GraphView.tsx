@@ -13,11 +13,9 @@ import {
 } from "d3-force";
 import type { ForceLink, Simulation, SimulationNodeDatum } from "d3-force";
 import { extent } from "d3-array";
-import { polygonHull } from "d3-polygon";
 import { scaleSqrt, scaleTime } from "d3-scale";
 import type { ScaleTime } from "d3-scale";
 import { select } from "d3-selection";
-import { curveCatmullRomClosed, line } from "d3-shape";
 import { zoom, zoomIdentity } from "d3-zoom";
 import type { D3ZoomEvent, ZoomBehavior } from "d3-zoom";
 import {
@@ -41,6 +39,8 @@ import {
   visibleGraphIds,
 } from "../lib/graphExploration";
 import { folderColors } from "./FolderDialog";
+import { folderIslands } from "../lib/folderIslands";
+import type { Point } from "../lib/folderIslands";
 import { buildNoteGraph, colorForTag } from "../lib/noteGraph";
 import type { NoteGraphNode } from "../lib/noteGraph";
 import {
@@ -79,8 +79,6 @@ const maxZoom = 3;
 function edgeId(source: string, target: string) {
   return [source, target].sort().join("\u0000");
 }
-
-const hullLine = line().curve(curveCatmullRomClosed.alpha(0.5));
 
 export function GraphView({
   sidebarHidden,
@@ -152,7 +150,7 @@ export function GraphView({
   const edgesRef = useRef<SimLink[]>([]);
   const nodeElsRef = useRef(new Map<string, SVGGElement>());
   const edgeElsRef = useRef(new Map<string, SVGLineElement>());
-  const hullElsRef = useRef(new Map<string, SVGPathElement>());
+  const movedRef = useRef(new Map<string, Point & { key: string | null }>());
   const axisLabelsRef = useRef<SVGGElement | null>(null);
   const edgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const signatureRef = useRef("");
@@ -212,6 +210,28 @@ export function GraphView({
       )
       .range([-width / 2, width / 2]);
   }, [minTime, maxTime, times.size]);
+  const islandLayout = useMemo(() => {
+    const known = new Set(folders.map((folder) => folder.id));
+    const keys = new Map(
+      graph.nodes.map((node) => [
+        node.id,
+        node.folderId && known.has(node.folderId) ? node.folderId : null,
+      ]),
+    );
+    const grouped = new Set(keys.values()).size > 1;
+    return {
+      keys,
+      ...folderIslands(
+        grouped ? [...keys].map(([id, key]) => ({ id, key })) : [],
+      ),
+    };
+  }, [graph, folders]);
+  const useIslands =
+    layout === "links" && showGroups && islandLayout.islands.length > 0;
+  const islandsRef = useRef(islandLayout);
+  islandsRef.current = islandLayout;
+  const islandsKey = JSON.stringify([...islandLayout.slots]);
+  const islandsKeyRef = useRef(islandsKey);
   const radiusRef = useRef(radiusFor);
   radiusRef.current = radiusFor;
   const timesRef = useRef(times);
@@ -290,9 +310,16 @@ export function GraphView({
   const canvasEdges = graph.edges.length > canvasEdgeThreshold;
   const highlightedIdRef = useRef(highlightedId);
   highlightedIdRef.current = highlightedId;
-  const highlightedIds = useMemo(
-    () => neighborhood(neighbors, highlightedId, 1),
-    [neighbors, highlightedId],
+  const candidateDimming = hoveredId ?? keyboardId;
+  const dimmingId =
+    candidateDimming && visibleIds.has(candidateDimming)
+      ? candidateDimming
+      : null;
+  const dimmingIdRef = useRef(dimmingId);
+  dimmingIdRef.current = dimmingId;
+  const litIds = useMemo(
+    () => neighborhood(neighbors, dimmingId, 1),
+    [neighbors, dimmingId],
   );
 
   useEffect(() => {
@@ -316,11 +343,6 @@ export function GraphView({
   useEffect(() => {
     const sim = forceSimulation<SimNode>([])
       .velocityDecay(0.55)
-      .force("charge", forceManyBody<SimNode>().strength(-100).distanceMax(220))
-      .force(
-        "collide",
-        forceCollide<SimNode>((node) => radiusRef.current(node.id) + 18),
-      )
       .on("tick", () => {
         for (const node of nodesRef.current) {
           const el = nodeElsRef.current.get(node.id);
@@ -383,12 +405,16 @@ export function GraphView({
         existing.tags = node.tags;
         return existing;
       }
+      const slot =
+        layoutRef.current === "links" && groupsRef.current
+          ? islandsRef.current.slots.get(node.id)
+          : undefined;
       return {
         ...node,
         homeX: width / 2,
         homeY: height / 2,
-        x: width / 2 + (Math.random() - 0.5) * 40,
-        y: height / 2 + (Math.random() - 0.5) * 40,
+        x: slot?.x ?? width / 2 + (Math.random() - 0.5) * 40,
+        y: slot?.y ?? height / 2 + (Math.random() - 0.5) * 40,
       };
     });
     nodesRef.current = mergedNodes;
@@ -411,7 +437,7 @@ export function GraphView({
         .strength(linkStrength)
         .iterations(2),
     );
-    if (layoutRef.current === "similarity") updatePositionForces();
+    updatePositionForces();
     sim.alpha(0.3).restart();
     scheduleInitialFit();
   }, [layoutGraph]);
@@ -575,6 +601,17 @@ export function GraphView({
       bottom = Math.max(bottom, node.y + (box ? box.y + box.height : 26));
     }
     if (!Number.isFinite(left)) return;
+    if (islandsActive()) {
+      const { islands, keys } = islandsRef.current;
+      const shown = new Set([...visibleIds].map((id) => keys.get(id)));
+      for (const island of islands) {
+        if (!shown.has(island.key)) continue;
+        left = Math.min(left, island.x - island.r);
+        right = Math.max(right, island.x + island.r);
+        top = Math.min(top, island.y - island.r - 24);
+        bottom = Math.max(bottom, island.y + island.r);
+      }
+    }
     const k = Math.min(
       maxZoom,
       Math.max(
@@ -667,47 +704,87 @@ export function GraphView({
     };
   }, []);
 
+  function islandsActive() {
+    return (
+      layoutRef.current === "links" &&
+      groupsRef.current &&
+      islandsRef.current.islands.length > 0
+    );
+  }
+
+  function islandOf(id: string) {
+    const { islands, keys } = islandsRef.current;
+    return islands.find((island) => island.key === keys.get(id));
+  }
+
+  function islandTarget(id: string): Point {
+    const island = islandOf(id);
+    const moved = movedRef.current.get(id);
+    if (island && moved && moved.key === island.key)
+      return { x: island.x + moved.x, y: island.y + moved.y };
+    return islandsRef.current.slots.get(id) ?? { x: 0, y: 0 };
+  }
+
   function updatePositionForces() {
     const sim = simulationRef.current;
     if (!sim) return;
     const dragged = (node: SimNode) => draggedComponentRef.current.has(node.id);
     const strength = (node: SimNode) => (dragged(node) ? 0 : 0.035);
+    const islands = islandsActive();
     const scale =
       layoutRef.current === "timeline" ? timeScaleRef.current : null;
-    if (scale) {
-      const cx = sizeRef.current.width / 2;
-      const timeOf = (node: SimNode) => timesRef.current.get(node.id);
+    sim.force(
+      "charge",
+      islands ? null : forceManyBody<SimNode>().strength(-100).distanceMax(220),
+    );
+    sim.force(
+      "collide",
+      islands
+        ? null
+        : forceCollide<SimNode>((node) => radiusRef.current(node.id) + 18),
+    );
+    if (islands) {
+      const slotStrength = (node: SimNode) => (dragged(node) ? 0 : 0.35);
       sim.force(
         "x",
-        forceX<SimNode>((node) => {
-          const time = timeOf(node);
-          return time == null ? cx : cx + scale(time);
-        }).strength((node) =>
-          dragged(node) ? 0 : timeOf(node) == null ? 0.02 : 0.5,
+        forceX<SimNode>((node) => islandTarget(node.id).x).strength(
+          slotStrength,
         ),
       );
-    } else
       sim.force(
-        "x",
-        forceX<SimNode>((node) => node.homeX ?? 0).strength(strength),
+        "y",
+        forceY<SimNode>((node) => islandTarget(node.id).y).strength(
+          slotStrength,
+        ),
       );
-    sim.force(
-      "y",
-      forceY<SimNode>((node) => node.homeY ?? 0).strength(
-        scale ? (node) => (dragged(node) ? 0 : 0.06) : strength,
-      ),
-    );
-    // Timeline and similarity layouts weaken wikilinks (see linkStrength).
+    } else {
+      if (scale) {
+        const cx = sizeRef.current.width / 2;
+        const timeOf = (node: SimNode) => timesRef.current.get(node.id);
+        sim.force(
+          "x",
+          forceX<SimNode>((node) => {
+            const time = timeOf(node);
+            return time == null ? cx : cx + scale(time);
+          }).strength((node) =>
+            dragged(node) ? 0 : timeOf(node) == null ? 0.02 : 0.5,
+          ),
+        );
+      } else
+        sim.force(
+          "x",
+          forceX<SimNode>((node) => node.homeX ?? 0).strength(strength),
+        );
+      sim.force(
+        "y",
+        forceY<SimNode>((node) => node.homeY ?? 0).strength(
+          scale ? (node) => (dragged(node) ? 0 : 0.06) : strength,
+        ),
+      );
+    }
+    // Only the free link layout lets wikilinks move notes (see linkStrength).
     (sim.force("link") as ForceLink<SimNode, SimLink> | undefined)?.strength(
       linkStrength,
-    );
-    const folderCount = new Set(nodesRef.current.map((node) => node.folderId))
-      .size;
-    sim.force(
-      "cluster",
-      layoutRef.current === "links" && groupsRef.current && folderCount > 1
-        ? clusterForce(dragged)
-        : null,
     );
     const ids = new Set(nodesRef.current.map((node) => node.id));
     sim.force(
@@ -732,53 +809,9 @@ export function GraphView({
   }
 
   function linkStrength(edge: SimLink) {
-    // Dates or wording drive those layouts, so wikilinks only nudge.
-    if (layoutRef.current !== "links") return 0.02;
-    return edge.related ? 0.045 : 0.65;
-  }
-
-  // Pulls each folder toward its own slot on a ring around the graph centroid.
-  function clusterForce(dragged: (node: SimNode) => boolean) {
-    let nodes: SimNode[] = [];
-    let offsets = new Map<string | null, { x: number; y: number }>();
-    const force = (alpha: number) => {
-      let cx = 0,
-        cy = 0,
-        n = 0;
-      for (const node of nodes)
-        if (node.x != null && node.y != null) {
-          cx += node.x;
-          cy += node.y;
-          n += 1;
-        }
-      if (!n) return;
-      cx /= n;
-      cy /= n;
-      for (const node of nodes) {
-        const offset = offsets.get(node.folderId);
-        if (!offset || node.x == null || node.y == null || dragged(node))
-          continue;
-        node.vx = (node.vx ?? 0) + (cx + offset.x - node.x) * alpha * 0.15;
-        node.vy = (node.vy ?? 0) + (cy + offset.y - node.y) * alpha * 0.15;
-      }
-    };
-    force.initialize = (next: SimNode[]) => {
-      nodes = next;
-      const groups = [...new Set(next.map((node) => node.folderId))].sort(
-        (a, b) => (a ?? "").localeCompare(b ?? ""),
-      );
-      const radius = 24 * Math.sqrt(next.length);
-      offsets = new Map(
-        groups.map((id, index) => {
-          const angle = (index / groups.length) * 2 * Math.PI;
-          return [
-            id,
-            { x: radius * Math.cos(angle), y: radius * Math.sin(angle) },
-          ];
-        }),
-      );
-    };
-    return force;
+    // Suggestions are only drawn; dates, wording or folders drive other layouts.
+    if (edge.related || islandsActive()) return 0;
+    return layoutRef.current === "links" ? 0.65 : 0.02;
   }
 
   function drawCanvasEdges() {
@@ -816,37 +849,14 @@ export function GraphView({
       context.strokeStyle = styles.getPropertyValue(
         pass === "highlighted" ? "--accent" : "--line",
       );
-      context.globalAlpha = pass === "normal" && highlighted ? 0.25 : 1;
+      context.globalAlpha =
+        pass === "normal" && dimmingIdRef.current ? 0.25 : 1;
       context.stroke();
     }
   }
 
   function updateOverlays() {
     if (edgeCanvasRef.current) drawCanvasEdges();
-    if (hullElsRef.current.size) {
-      const points = new Map<string, [number, number][]>();
-      for (const node of nodesRef.current) {
-        if (
-          !node.folderId ||
-          node.x == null ||
-          node.y == null ||
-          !visibleIdsRef.current.has(node.id)
-        )
-          continue;
-        const r = radiusRef.current(node.id) + 14;
-        const list = points.get(node.folderId) ?? [];
-        for (let step = 0; step < 8; step += 1)
-          list.push([
-            node.x + r * Math.cos((step * Math.PI) / 4),
-            node.y + r * Math.sin((step * Math.PI) / 4),
-          ]);
-        points.set(node.folderId, list);
-      }
-      for (const [id, el] of hullElsRef.current) {
-        const hull = polygonHull(points.get(id) ?? []);
-        el.setAttribute("d", (hull && hullLine(hull)) || "");
-      }
-    }
     if (axisLabelsRef.current) {
       let top = Infinity;
       for (const node of nodesRef.current)
@@ -896,13 +906,19 @@ export function GraphView({
     if (layout === "similarity") updatePositionForces();
   }, [similarity]);
   useEffect(() => {
+    if (islandsKeyRef.current === islandsKey) return;
+    islandsKeyRef.current = islandsKey;
+    updatePositionForces();
+    simulationRef.current?.alpha(0.3).restart();
+  }, [islandsKey]);
+  useEffect(() => {
     updateOverlays();
   });
 
   function beginNodeDrag(node: SimNode) {
     const component = new Set<string>([node.id]);
     const queue = [node.id];
-    for (let index = 0; index < queue.length; index++) {
+    for (let index = 0; !islandsActive() && index < queue.length; index++) {
       for (const id of neighbors.get(queue[index]) ?? []) {
         if (!component.has(id)) {
           component.add(id);
@@ -935,6 +951,13 @@ export function GraphView({
     }
     dragRef.current = null;
     if (moved) {
+      const island = node && islandsActive() ? islandOf(node.id) : undefined;
+      if (island && node?.x != null && node.y != null)
+        movedRef.current.set(node.id, {
+          key: island.key,
+          x: node.x - island.x,
+          y: node.y - island.y,
+        });
       for (const current of nodesRef.current) {
         if (draggedComponentRef.current.has(current.id)) {
           current.homeX = current.x;
@@ -990,13 +1013,13 @@ export function GraphView({
     }
     event.preventDefault();
     svg.setPointerCapture?.(event.pointerId);
-    el.focus();
     dragRef.current = {
       id: event.pointerId,
       node,
       start: { x: event.clientX, y: event.clientY },
       moved: false,
     };
+    el.focus();
     node.fx = node.x;
     node.fy = node.y;
   }
@@ -1012,7 +1035,15 @@ export function GraphView({
       beginNodeDrag(drag.node);
     }
     if (!drag.moved) return;
-    const point = clientToGraphPoint(event.clientX, event.clientY);
+    let point = clientToGraphPoint(event.clientX, event.clientY);
+    const island = islandsActive() ? islandOf(drag.node.id) : undefined;
+    if (island) {
+      const dx = point.x - island.x;
+      const dy = point.y - island.y;
+      const limit = island.r - radiusFor(drag.node.id) - 4;
+      const ratio = Math.min(1, limit / (Math.hypot(dx, dy) || 1));
+      point = { x: island.x + dx * ratio, y: island.y + dy * ratio };
+    }
     drag.node.x = drag.node.fx = point.x;
     drag.node.y = drag.node.fy = point.y;
     drag.node.vx = drag.node.vy = 0;
@@ -1271,30 +1302,43 @@ export function GraphView({
           }}
         >
           <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
-            {layout === "links" && showGroups && (
-              <g className="graph-hulls">
-                {folders
-                  .filter((folder) =>
-                    visibleNodes.some((node) => node.folderId === folder.id),
-                  )
-                  .map((folder) => {
-                    const color =
-                      folderColors[folder.color] ?? folderColors.slate;
-                    return (
-                      <path
-                        key={folder.id}
-                        ref={(el) => {
-                          if (el) hullElsRef.current.set(folder.id, el);
-                          else hullElsRef.current.delete(folder.id);
-                        }}
-                        className="graph-hull"
-                        fill={color}
-                        stroke={color}
+            {useIslands && (
+              <g className="graph-islands" aria-hidden="true">
+                {islandLayout.islands.map((island) => {
+                  const count = visibleNodes.filter(
+                    (node) => islandLayout.keys.get(node.id) === island.key,
+                  ).length;
+                  if (!count) return null;
+                  const folder = folders.find((item) => item.id === island.key);
+                  const name = folder?.name ?? "No folder";
+                  const color = folder
+                    ? (folderColors[folder.color] ?? folderColors.slate)
+                    : folderColors.slate;
+                  return (
+                    <g key={island.key ?? ""}>
+                      {folder && (
+                        <circle
+                          className="graph-hull"
+                          cx={island.x}
+                          cy={island.y}
+                          r={island.r}
+                          fill={color}
+                          stroke={color}
+                        />
+                      )}
+                      <text
+                        className="graph-island-label"
+                        x={island.x}
+                        y={island.y - island.r - 7}
+                        textAnchor="middle"
+                        style={{ fontSize: 11 / view.k }}
                       >
-                        <title>{folder.name}</title>
-                      </path>
-                    );
-                  })}
+                        {name.length > 20 ? `${name.slice(0, 19)}…` : name}{" "}
+                        {count}
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
             )}
             {layout === "timeline" && timeScale && (
@@ -1357,136 +1401,128 @@ export function GraphView({
                           ? undefined
                           : "none",
                     }}
-                    className={`graph-edge${highlightedId ? (edge.source === highlightedId || edge.target === highlightedId ? " is-highlighted" : " is-dimmed") : ""}`}
+                    className={`graph-edge${highlightedId && (edge.source === highlightedId || edge.target === highlightedId) ? " is-highlighted" : dimmingId ? " is-dimmed" : ""}`}
                   />
                 );
               })}
             </g>
             <g className="graph-nodes">
-              {graph.nodes.map((node) => (
-                <g
-                  key={node.id}
-                  ref={(el) => registerNodeEl(node.id, el)}
-                  style={{
-                    display: visibleIds.has(node.id) ? undefined : "none",
-                  }}
-                  className={`graph-node${node.id === activeId ? " is-active" : ""}${node.id === anchorId ? " is-explored" : ""}${highlightedId && !highlightedIds.has(node.id) ? " is-dimmed" : ""}`}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType !== "touch") setHoveredId(node.id);
-                  }}
-                  onPointerLeave={() => setHoveredId(null)}
-                  data-note-id={node.id}
-                  role="button"
-                  aria-label={`Open note: ${node.title || "Untitled"}`}
-                  aria-current={node.id === activeId ? "true" : undefined}
-                  tabIndex={
-                    visibleIds.has(node.id) &&
-                    node.id ===
-                      (visibleIds.has(focusedId ?? "")
-                        ? focusedId
-                        : visibleIds.has(anchorId ?? "")
-                          ? anchorId
-                          : visibleNodes[0]?.id)
-                      ? 0
-                      : -1
-                  }
-                  onFocus={() => {
-                    setFocusedId(node.id);
-                    setKeyboardId(node.id);
-                  }}
-                  onBlur={() => setKeyboardId(null)}
-                  onClick={(event) => {
-                    if (event.detail === 0) {
-                      const note = lookupById.get(node.id);
-                      if (note) selectGraphNote(note);
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.altKey || event.ctrlKey || event.metaKey) return;
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const note = lookupById.get(node.id);
-                      if (note) selectGraphNote(note);
-                    } else if (
-                      [
-                        "ArrowLeft",
-                        "ArrowRight",
-                        "ArrowUp",
-                        "ArrowDown",
-                        "Home",
-                        "End",
-                      ].includes(event.key)
-                    ) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const index = visibleNodes.findIndex(
-                        (item) => item.id === node.id,
-                      );
-                      const next =
-                        event.key === "Home"
-                          ? 0
-                          : event.key === "End"
-                            ? visibleNodes.length - 1
-                            : (index +
-                                (event.key === "ArrowLeft" ||
-                                event.key === "ArrowUp"
-                                  ? -1
-                                  : 1) +
-                                visibleNodes.length) %
-                              visibleNodes.length;
-                      focusNode(visibleNodes[next].id);
-                    }
-                  }}
-                >
-                  <circle r={radiusFor(node.id)} fill={colorFor(node)} />
-                  <title>
-                    {[node.title || "Untitled", relatedReasons.get(node.id)]
-                      .filter(Boolean)
-                      .join(" — ")}
-                  </title>
-                  <text
-                    className={
-                      node.id === highlightedId ||
-                      node.id === activeId ||
-                      node.id === anchorId
-                        ? "graph-label is-priority"
-                        : "graph-label"
-                    }
+              {graph.nodes.map((node) => {
+                const priority =
+                  node.id === highlightedId ||
+                  node.id === activeId ||
+                  node.id === anchorId;
+                const title = node.title || "Untitled";
+                const limit =
+                  useIslands && !priority ? 18 : view.k >= 1.3 ? 50 : 28;
+                return (
+                  <g
+                    key={node.id}
+                    ref={(el) => registerNodeEl(node.id, el)}
                     style={{
-                      display:
-                        view.k >= 0.7 ||
-                        node.id === highlightedId ||
-                        node.id === activeId ||
-                        node.id === anchorId
-                          ? undefined
-                          : "none",
-                      fontSize:
-                        node.id === highlightedId ||
-                        node.id === activeId ||
-                        node.id === anchorId
-                          ? 11 / view.k
-                          : undefined,
+                      display: visibleIds.has(node.id) ? undefined : "none",
                     }}
-                    dy={
-                      node.id === highlightedId ||
-                      node.id === activeId ||
-                      node.id === anchorId
-                        ? radiusFor(node.id) + 2 + 12 / view.k
-                        : radiusFor(node.id) + 12
+                    className={`graph-node${node.id === activeId ? " is-active" : ""}${node.id === anchorId ? " is-explored" : ""}${dimmingId && !litIds.has(node.id) ? " is-dimmed" : ""}`}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") setHoveredId(node.id);
+                    }}
+                    onPointerLeave={() => setHoveredId(null)}
+                    data-note-id={node.id}
+                    role="button"
+                    aria-label={`Open note: ${node.title || "Untitled"}`}
+                    aria-current={node.id === activeId ? "true" : undefined}
+                    tabIndex={
+                      visibleIds.has(node.id) &&
+                      node.id ===
+                        (visibleIds.has(focusedId ?? "")
+                          ? focusedId
+                          : visibleIds.has(anchorId ?? "")
+                            ? anchorId
+                            : visibleNodes[0]?.id)
+                        ? 0
+                        : -1
                     }
-                    textAnchor="middle"
+                    onFocus={() => {
+                      setFocusedId(node.id);
+                      if (!dragRef.current) setKeyboardId(node.id);
+                    }}
+                    onBlur={() => setKeyboardId(null)}
+                    onClick={(event) => {
+                      if (event.detail === 0) {
+                        const note = lookupById.get(node.id);
+                        if (note) selectGraphNote(note);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.altKey || event.ctrlKey || event.metaKey)
+                        return;
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const note = lookupById.get(node.id);
+                        if (note) selectGraphNote(note);
+                      } else if (
+                        [
+                          "ArrowLeft",
+                          "ArrowRight",
+                          "ArrowUp",
+                          "ArrowDown",
+                          "Home",
+                          "End",
+                        ].includes(event.key)
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const index = visibleNodes.findIndex(
+                          (item) => item.id === node.id,
+                        );
+                        const next =
+                          event.key === "Home"
+                            ? 0
+                            : event.key === "End"
+                              ? visibleNodes.length - 1
+                              : (index +
+                                  (event.key === "ArrowLeft" ||
+                                  event.key === "ArrowUp"
+                                    ? -1
+                                    : 1) +
+                                  visibleNodes.length) %
+                                visibleNodes.length;
+                        focusNode(visibleNodes[next].id);
+                      }
+                    }}
                   >
-                    {(node.title || "Untitled").length >
-                    (view.k >= 1.3 ? 50 : 28)
-                      ? (node.title || "Untitled").slice(
-                          0,
-                          view.k >= 1.3 ? 49 : 27,
-                        ) + "…"
-                      : node.title || "Untitled"}
-                  </text>
-                </g>
-              ))}
+                    <circle r={radiusFor(node.id)} fill={colorFor(node)} />
+                    <title>
+                      {[node.title || "Untitled", relatedReasons.get(node.id)]
+                        .filter(Boolean)
+                        .join(" — ")}
+                    </title>
+                    <text
+                      className={
+                        priority ? "graph-label is-priority" : "graph-label"
+                      }
+                      style={{
+                        display:
+                          priority || view.k >= (useIslands ? 1.6 : 0.7)
+                            ? undefined
+                            : "none",
+                        fontSize: priority ? 11 / view.k : undefined,
+                      }}
+                      dy={
+                        priority
+                          ? radiusFor(node.id) + 2 + 12 / view.k
+                          : radiusFor(node.id) + 12
+                      }
+                      textAnchor="middle"
+                    >
+                      {title.length > limit
+                        ? title.slice(0, limit - 1) + "…"
+                        : title}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
           </g>
         </svg>

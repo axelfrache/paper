@@ -322,7 +322,7 @@ export function GraphExplorerControls({
         )}
       </div>
       <div
-        className="graph-legend"
+        className={`graph-legend${colorBy === "folder" && !filterCount ? " is-collapsible" : ""}`}
         role="group"
         aria-label={colorBy === "folder" ? "Filter by folder" : "Filter by tag"}
         title={
@@ -336,7 +336,10 @@ export function GraphExplorerControls({
         )}
         {!nodes.length && <span>No notes yet</span>}
       </div>
-      <div className="graph-active-filters" aria-label="Active graph filters">
+      <div
+        className={`graph-active-filters${filterCount ? "" : " is-empty"}`}
+        aria-label="Active graph filters"
+      >
         {!filterCount && <span>All folders and tags</span>}
         {(["folders", "tags"] as const).flatMap((group) =>
           filters[group].map((key) => (
