@@ -11,9 +11,13 @@ import {
   loadWithCache,
   readCachedFolders,
   readCachedNotes,
+  readCreates,
   readOutbox,
   reconcile,
+  writeCreates,
   writeOutbox,
+  localNote,
+  type Creates,
   type Outbox,
 } from "../lib/offline";
 import { prepareNavigation, registerDraftGuard } from "../lib/pwa";
@@ -158,10 +162,36 @@ export function NotesPage({
   // Drafts replayed after an offline period are sent with the version they were
   // edited from, so the server refuses them if the note moved in the meantime.
   const replayVersions = useRef(new Map<string, string>());
+  // Notes created on this device that the server has not confirmed yet: saving
+  // one creates it (the id is client-generated, so retries are safe).
+  const pendingCreates = useRef(
+    new Map<string, Creates[string]>(),
+  );
   const [saveQueue] = useState(
     () =>
       new AutosaveQueue<NoteDraft>(
         async (id, draft) => {
+          const create = pendingCreates.current.get(id);
+          if (create) {
+            const created = await createNote({
+              ...draft,
+              id,
+              folderId: create.folderId,
+            });
+            pendingCreates.current.delete(id);
+            setNotes((current) =>
+              current.map((note) =>
+                note.id === id
+                  ? {
+                      ...note,
+                      createdAt: created.createdAt,
+                      updatedAt: created.updatedAt,
+                    }
+                  : note,
+              ),
+            );
+            return created;
+          }
           const expected = replayVersions.current.get(id);
           try {
             const saved = await updateNote(id, draft, expected);
@@ -193,6 +223,10 @@ export function NotesPage({
           for (const id of [...baseVersions.current.keys()])
             if (!pending.has(id)) baseVersions.current.delete(id);
           void writeOutbox(user.id, outbox);
+          const creates: Creates = {};
+          for (const [id, create] of pendingCreates.current)
+            creates[id] = { ...create, draft: pending.get(id) ?? create.draft };
+          void writeCreates(user.id, creates);
         },
       ),
   );
@@ -212,6 +246,17 @@ export function NotesPage({
         );
       }
       return copies;
+    },
+    [saveQueue],
+  );
+  // A note the server never saw is dropped locally; others are deleted on the server.
+  const deleteNoteEverywhere = useCallback(
+    async (id: string) => {
+      if (pendingCreates.current.delete(id)) {
+        saveQueue.discard(id);
+        return;
+      }
+      await deleteNote(id);
     },
     [saveQueue],
   );
@@ -318,6 +363,14 @@ export function NotesPage({
           void writeOutbox(user.id, result.replay);
         }
         nextNotes = [...copies, ...result.notes];
+      }
+      // Notes created offline and not yet confirmed by the server.
+      const creates = await readCreates(user.id);
+      for (const [id, create] of Object.entries(creates)) {
+        pendingCreates.current.set(id, create);
+        saveQueue.schedule(id, create.draft);
+        if (!nextNotes.some((note) => note.id === id))
+          nextNotes = [localNote(id, create), ...nextNotes];
       }
       setFolders(loadedFolders.value);
       setNotes(nextNotes);
@@ -476,7 +529,7 @@ export function NotesPage({
   }, []);
 
   const persist = useCallback((note: Note) => {
-    if (!baseVersions.current.has(note.id))
+    if (!pendingCreates.current.has(note.id) && !baseVersions.current.has(note.id))
       baseVersions.current.set(note.id, note.updatedAt);
     saveQueue.schedule(note.id, toDraft(note));
   }, [saveQueue]);
@@ -601,7 +654,7 @@ export function NotesPage({
     }
     try {
       const ids = action.notes.map((note) => note.id);
-      await Promise.all(ids.map((id) => deleteNote(id)));
+      await Promise.all(ids.map((id) => deleteNoteEverywhere(id)));
       const deleted = new Set(ids);
       for (const id of ids) {
         historyRef.current.delete(id);
@@ -686,7 +739,24 @@ export function NotesPage({
 
   const handleNew = useCallback(async () => {
     try {
-      const note = await createNote({ ...emptyDraft, folderId: folderScope ?? null });
+      const id = newNoteId();
+      const folderId = folderScope ?? null;
+      let note: Note;
+      try {
+        if (!navigator.onLine) throw new TypeError("offline");
+        note = await createNote({ ...emptyDraft, id, folderId });
+      } catch (error) {
+        if (!isNetworkError(error)) throw error;
+        // Offline: create it here and let the autosave queue send it later.
+        const create = {
+          folderId,
+          createdAt: new Date().toISOString(),
+          draft: { ...emptyDraft },
+        };
+        pendingCreates.current.set(id, create);
+        note = localNote(id, create);
+        saveQueue.schedule(id, create.draft);
+      }
       setNotes((current) => [note, ...current]);
       setActiveId(note.id);
       setSelectedIds([note.id]);
@@ -703,7 +773,7 @@ export function NotesPage({
     } catch {
       flash("Could not create note");
     }
-  }, [closeCompactSidebar, flash, folderScope]);
+  }, [closeCompactSidebar, flash, folderScope, saveQueue]);
 
   const selectNote = useCallback(
     (note: Note, extend = false) => {
@@ -787,7 +857,7 @@ export function NotesPage({
     const deletedNotes = notes.filter((note) => selected.has(note.id));
     const deleteIndex = Math.max(0, notes.findIndex((note) => selected.has(note.id)));
     try {
-      await Promise.all(ids.map((id) => deleteNote(id)));
+      await Promise.all(ids.map((id) => deleteNoteEverywhere(id)));
       for (const id of ids) {
         historyRef.current.delete(id);
         saveQueue.discard(id);
@@ -847,7 +917,7 @@ export function NotesPage({
     async (note: Note) => {
       const index = Math.max(0, notes.findIndex((item) => item.id === note.id));
       try {
-        await deleteNote(note.id);
+        await deleteNoteEverywhere(note.id);
         saveQueue.discard(note.id);
         setNotes((current) => current.filter((item) => item.id !== note.id));
         setSelectedIds((current) => current.filter((id) => id !== note.id));
