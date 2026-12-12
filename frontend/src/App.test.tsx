@@ -1,27 +1,36 @@
+import "fake-indexeddb/auto";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { notifyAccountDeleted } from "./lib/accountDeletion";
+import { localClear, localSet } from "./lib/localStore";
 
 const auth = vi.hoisted(() => ({
   unauthorized: undefined as (() => void) | undefined,
   unmount: vi.fn(),
+  networkDown: false,
 }));
 vi.mock("./lib/api", () => ({
   APIError: class extends Error {},
-  getAuthConfig: async () => ({
-    provider: "oidc",
-    registrationEnabled: false,
-    aiEnabled: false,
-  }),
-  getCurrentUser: async () => ({
-    id: "sso-user",
-    name: "Ada",
-    email: "ada@example.com",
-    roles: [],
-    isAdmin: false,
-    avatarUrl: null,
-  }),
+  getAuthConfig: async () => {
+    if (auth.networkDown) throw new TypeError("Failed to fetch");
+    return {
+      provider: "oidc",
+      registrationEnabled: false,
+      aiEnabled: false,
+    };
+  },
+  getCurrentUser: async () => {
+    if (auth.networkDown) throw new TypeError("Failed to fetch");
+    return {
+      id: "sso-user",
+      name: "Ada",
+      email: "ada@example.com",
+      roles: [],
+      isAdmin: false,
+      avatarUrl: null,
+    };
+  },
   logout: vi.fn(),
   registerUnauthorizedHandler: (handler: () => void) => {
     auth.unauthorized = handler;
@@ -71,3 +80,37 @@ it.each([false, true])(
     expect(host.textContent).toBe("Sign in page");
   },
 );
+
+it("opens the cached session when the network is down", async () => {
+  await localClear();
+  await localSet("session:config", {
+    provider: "oidc",
+    registrationEnabled: false,
+    aiEnabled: false,
+  });
+  await localSet("session:user", {
+    id: "sso-user",
+    name: "Ada",
+    email: "ada@example.com",
+    roles: [],
+    isAdmin: false,
+    avatarUrl: null,
+  });
+  auth.networkDown = true;
+  const host = document.createElement("div");
+  document.body.replaceChildren(host);
+  root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(<App />);
+    });
+    // IndexedDB answers on later ticks than a single act() flushes.
+    for (let i = 0; i < 50 && !host.textContent; i++)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    expect(host.textContent).toContain("Notes workspace");
+  } finally {
+    auth.networkDown = false;
+  }
+});

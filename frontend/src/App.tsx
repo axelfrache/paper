@@ -1,4 +1,5 @@
-import { localClear } from "./lib/localStore";
+import { localClear, localDelete, localGet, localSet } from "./lib/localStore";
+import { loadWithCache } from "./lib/offline";
 import { useEffect, useRef, useState } from "react";
 import { onAccountDeleted } from "./lib/accountDeletion";
 import { LoginPage } from "./components/LoginPage";
@@ -43,14 +44,25 @@ export default function App() {
   useEffect(() => {
     const load = async () => {
       try {
-        const authConfig = await getAuthConfig();
-        setConfig(authConfig);
+        // Offline, fall back to the last session seen on this device.
+        const authConfig = await loadWithCache(
+          getAuthConfig,
+          () => localGet<AuthConfig>("session:config"),
+          (value) => localSet("session:config", value),
+        );
+        setConfig(authConfig.value);
         try {
-          setUser(await getCurrentUser());
+          const current = await loadWithCache(
+            getCurrentUser,
+            () => localGet<AuthUser>("session:user"),
+            (value) => localSet("session:user", value),
+          );
+          setUser(current.value);
         } catch (error) {
           if (!(error instanceof APIError) || error.status !== 401) {
             throw error;
           }
+          void localDelete("session:user");
         }
       } catch (error) {
         setLoadError(true);

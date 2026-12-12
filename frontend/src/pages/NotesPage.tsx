@@ -1484,10 +1484,10 @@ export function NotesPage({
       >
         {!online
           ? saveQueue.dirty
-            ? "Offline · Unsaved changes. Keep this window open."
-            : "Offline · Reconnect to save changes."
+            ? `Offline · ${pendingLabel(saveQueue.pendingEntries.size)} kept on this device`
+            : "Offline · Changes will be saved on reconnection."
           : saveState === "error"
-            ? "Could not save. Changes are kept in this window."
+            ? `Could not save. ${pendingLabel(saveQueue.pendingEntries.size)} kept on this device, retrying.`
             : saveState === "saved"
               ? "All changes saved"
               : "Saving…"}
@@ -1500,6 +1500,10 @@ export function NotesPage({
       <Toast message={toast} />
     </div>
   );
+}
+
+function pendingLabel(count: number) {
+  return count === 1 ? "1 change" : `${count} changes`;
 }
 
 function toDraft(note: Note): NoteDraft {
