@@ -41,6 +41,11 @@ Compose runs Paper and PostgreSQL, with persistent volumes for notes and uploade
 | **PWA** | Installable. Only the app shell is cached: notes, images, and API responses are not available offline. |
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/landing/hero-dark.gif">
+  <img src="frontend/public/landing/hero-light.gif" alt="Editing a note, drawing a diagram, and asking Paper about it">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="frontend/public/landing/diagram-dark.webp">
   <img src="frontend/public/landing/diagram-light.webp" alt="An isometric diagram inside a note">
 </picture>
