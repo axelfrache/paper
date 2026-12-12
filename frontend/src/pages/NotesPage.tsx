@@ -323,8 +323,17 @@ export function NotesPage({
       setOnline(navigator.onLine);
       if (navigator.onLine) void syncBack();
     };
+    // The browser may report being online while the server is unreachable, so
+    // failed saves are retried on their own.
+    const retry = window.setInterval(() => {
+      if (navigator.onLine && saveQueue.hasFailed) void syncBack();
+    }, 15_000);
     window.addEventListener("online", change); window.addEventListener("offline", change);
-    return () => { window.removeEventListener("online", change); window.removeEventListener("offline", change); };
+    return () => {
+      window.clearInterval(retry);
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
   }, [saveQueue, saveConflictCopies]);
   const toastTimer = useRef<number | null>(null);
   const deleteUndoTimer = useRef<number | null>(null);
@@ -1186,7 +1195,18 @@ export function NotesPage({
       );
     patchFolders(moves);
     try {
-      await moveNotes(moves);
+      // A note the server has not seen yet is created in its new folder later.
+      const onServer = moves.filter((move) => {
+        const create = pendingCreates.current.get(move.noteId);
+        if (create) {
+          create.folderId = move.folderId;
+          // Re-queue the draft so the new folder is also saved on the device.
+          const draft = saveQueue.pendingEntries.get(move.noteId);
+          if (draft) saveQueue.schedule(move.noteId, draft);
+        }
+        return !create;
+      });
+      if (onServer.length > 0) await moveNotes(onServer);
       setMoveUndo(remember ? previous : null);
       if (folderScope !== undefined) {
         const leaving = new Set(
@@ -1440,6 +1460,10 @@ export function NotesPage({
             if (!activeNote) {
               throw new Error("No note selected");
             }
+            if (!navigator.onLine)
+              throw new Error("Images cannot be added while offline.");
+            if (pendingCreates.current.has(activeNote.id))
+              throw new Error("Wait for this note to sync before adding images.");
             try {
               return await uploadNoteImage(activeNote.id, file);
             } catch (error) {

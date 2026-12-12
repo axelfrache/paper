@@ -80,3 +80,16 @@ it("reports the drafts still waiting so they can be mirrored to disk", async () 
   await vi.advanceTimersByTimeAsync(420);
   expect(persist.mock.calls.at(-1)![0].size).toBe(0);
 });
+it("reports a failed draft until it is saved", async () => {
+  vi.useFakeTimers();
+  const save = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue(undefined);
+  const queue = new AutosaveQueue(save, vi.fn());
+  queue.schedule("n1", "draft");
+  await vi.advanceTimersByTimeAsync(420);
+  expect(queue.hasFailed).toBe(true);
+  await queue.flush();
+  expect(queue.hasFailed).toBe(false);
+});

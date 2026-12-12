@@ -12,6 +12,10 @@ export class AutosaveQueue<T> {
     /** Called with the drafts still waiting whenever they change, to keep a copy on disk. */
     private persist?: (pending: ReadonlyMap<string, T>) => void,
   ) {}
+  /** True while at least one draft could not be saved and is waiting for a retry. */
+  get hasFailed() {
+    return this.failed.size > 0;
+  }
   get pendingEntries(): ReadonlyMap<string, T> {
     return this.pending;
   }
