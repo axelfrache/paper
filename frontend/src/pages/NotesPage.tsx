@@ -1,26 +1,7 @@
 import { useMobileViewport } from "../lib/useMobileViewport";
 import { useBackLayer } from "../lib/useBackLayer";
-import { AutosaveQueue, type SaveState } from "../lib/autosave";
-import {
-  applyOutbox,
-  cacheFolders,
-  cacheNotes,
-  conflictTitle,
-  isNetworkError,
-  newNoteId,
-  loadWithCache,
-  readCachedFolders,
-  readCachedNotes,
-  readCreates,
-  refreshCachedNote,
-  readOutbox,
-  reconcile,
-  writeCreates,
-  writeOutbox,
-  localNote,
-  type Creates,
-  type Outbox,
-} from "../lib/offline";
+import { type SaveState } from "../lib/autosave";
+import { NoteSync, toDraft } from "../lib/noteSync";
 import { prepareNavigation, registerDraftGuard } from "../lib/pwa";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -53,7 +34,6 @@ import { selectedText } from "../lib/markdown/edit";
 import { Toast } from "../components/Toast";
 import { NoteEditor } from "../features/NoteEditor";
 import {
-  APIError,
   createNote,
   deleteNote,
   listNotes,
@@ -158,190 +138,43 @@ export function NotesPage({
   const [inviteCount, setInviteCount] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [online, setOnline] = useState(navigator.onLine);
-  // Version of each note a pending draft was edited from, mirrored to disk with the draft.
-  const baseVersions = useRef(new Map<string, string>());
-  // The note content at that version, so an edit can be merged with newer server changes.
-  const baseDrafts = useRef(new Map<string, NoteDraft>());
-  // Last content known to match the server, used as the base of the next offline edit.
-  const syncedDrafts = useRef(new Map<string, NoteDraft>());
-  // The server's updatedAt for that content. Local edits change note.updatedAt
-  // on the client, so only this one can be compared with the server later.
-  const syncedVersions = useRef(new Map<string, string>());
-  const markSynced = (note: Note) => {
-    syncedDrafts.current.set(note.id, toDraft(note));
-    syncedVersions.current.set(note.id, note.updatedAt);
-  };
-  // Drafts replayed after an offline period are sent with the version they were
-  // edited from, so the server refuses them if the note moved in the meantime.
-  const replayVersions = useRef(new Map<string, string>());
-  // Notes created on this device that the server has not confirmed yet: saving
-  // one creates it (the id is client-generated, so retries are safe).
-  const pendingCreates = useRef(
-    new Map<string, Creates[string]>(),
-  );
-  const [saveQueue] = useState(
+  const [sync] = useState(
     () =>
-      new AutosaveQueue<NoteDraft>(
-        async (id, draft) => {
-          const create = pendingCreates.current.get(id);
-          if (create) {
-            const created = await createNote({
-              ...draft,
-              id,
-              folderId: create.folderId,
-            });
-            pendingCreates.current.delete(id);
-            markSynced(created);
-            void refreshCachedNote(user.id, created);
-            setNotes((current) =>
-              current.map((note) =>
-                note.id === id
-                  ? {
-                      ...note,
-                      createdAt: created.createdAt,
-                      updatedAt: created.updatedAt,
-                    }
-                  : note,
-              ),
-            );
-            return created;
-          }
-          const expected = replayVersions.current.get(id);
-          try {
-            const saved = await updateNote(id, draft, expected);
-            replayVersions.current.delete(id);
-            markSynced(saved);
-            void refreshCachedNote(user.id, saved);
-            return saved;
-          } catch (error) {
-            if (!(error instanceof APIError) || error.status !== 409)
-              throw error;
-            // Changed elsewhere since the offline edit: keep the edit as a copy.
-            replayVersions.current.delete(id);
-            const copy = await createNote({
-              ...draft,
-              id: newNoteId(),
-              title: conflictTitle(draft.title),
-            });
-            const fresh = await listNotes();
-            setNotes([copy, ...fresh]);
-            flash("Another device changed a note: your offline edits were kept as a copy");
-          }
+      new NoteSync(
+        user.id,
+        {
+          listNotes,
+          listFolders,
+          createNote,
+          updateNote,
+          deleteNote,
+          restoreNote,
         },
-        setSaveState,
-        420,
-        (pending) => {
-          const outbox: Outbox = {};
-          for (const [id, draft] of pending) {
-            const baseUpdatedAt = baseVersions.current.get(id);
-            if (baseUpdatedAt)
-              outbox[id] = {
-                draft,
-                baseUpdatedAt,
-                base: baseDrafts.current.get(id),
-              };
-          }
-          for (const id of [...baseVersions.current.keys()])
-            if (!pending.has(id)) {
-              baseVersions.current.delete(id);
-              baseDrafts.current.delete(id);
-            }
-          void writeOutbox(user.id, outbox);
-          const creates: Creates = {};
-          for (const [id, create] of pendingCreates.current)
-            creates[id] = { ...create, draft: pending.get(id) ?? create.draft };
-          void writeCreates(user.id, creates);
+        {
+          onState: setSaveState,
+          onNotes: (update) => setNotes(update),
+          onNotice: (message) => flash(message),
         },
       ),
   );
+  const saveQueue = sync.queue;
   useEffect(() => registerDraftGuard(() => saveQueue.flush(), () => saveQueue.dirty), [saveQueue]);
-  // Keeps edits made from an outdated copy as a separate note instead of overwriting the server.
-  const saveConflictCopies = useCallback(
-    async (conflicts: { noteId: string; draft: NoteDraft }[]) => {
-      const copies: Note[] = [];
-      for (const { noteId, draft } of conflicts) {
-        saveQueue.discard(noteId);
-        copies.push(
-          await createNote({
-            ...draft,
-            id: newNoteId(),
-            title: conflictTitle(draft.title),
-          }),
-        );
-      }
-      return copies;
-    },
-    [saveQueue],
-  );
-  // A note the server never saw is dropped locally; others are deleted on the server.
-  const deleteNoteEverywhere = useCallback(
-    async (id: string) => {
-      if (pendingCreates.current.delete(id)) {
-        saveQueue.discard(id);
-        return;
-      }
-      await deleteNote(id);
-    },
-    [saveQueue],
-  );
   useEffect(() => {
-    const syncBack = async () => {
-      const pending = saveQueue.pendingEntries;
-      const outbox: Outbox = {};
-      for (const [id, draft] of pending) {
-        const baseUpdatedAt = baseVersions.current.get(id);
-        if (baseUpdatedAt)
-          outbox[id] = {
-            draft,
-            baseUpdatedAt,
-            base: baseDrafts.current.get(id),
-          };
-      }
-      if (Object.keys(outbox).length > 0) {
-        try {
-          const server = await listNotes();
-          const result = reconcile(server, outbox);
-          for (const note of server)
-            markSynced(note);
-          for (const [id, entry] of Object.entries(result.replay)) {
-            replayVersions.current.set(id, entry.baseUpdatedAt);
-            if (result.merged.includes(id)) {
-              baseVersions.current.set(id, entry.baseUpdatedAt);
-              if (entry.base) baseDrafts.current.set(id, entry.base);
-              saveQueue.schedule(id, entry.draft);
-            }
-          }
-          const copies = await saveConflictCopies(result.conflicts);
-          if (copies.length > 0 || result.merged.length > 0) {
-            setNotes([...copies, ...result.notes]);
-            flash(
-              copies.length > 0
-                ? "Another device changed a note: your edits were kept as a copy"
-                : "Changes from another device were merged into your notes",
-            );
-          }
-        } catch (error) {
-          if (isNetworkError(error)) return;
-        }
-      }
-      void saveQueue.flush().catch(() => {});
-    };
     const change = () => {
       setOnline(navigator.onLine);
-      if (navigator.onLine) void syncBack();
+      if (navigator.onLine) void sync.syncBack();
     };
-    // The browser may report being online while the server is unreachable, so
-    // failed saves are retried on their own.
     const retry = window.setInterval(() => {
-      if (navigator.onLine && saveQueue.hasFailed) void syncBack();
+      if (navigator.onLine) sync.retryFailed();
     }, 15_000);
-    window.addEventListener("online", change); window.addEventListener("offline", change);
+    window.addEventListener("online", change);
+    window.addEventListener("offline", change);
     return () => {
       window.clearInterval(retry);
       window.removeEventListener("online", change);
       window.removeEventListener("offline", change);
     };
-  }, [saveQueue, saveConflictCopies]);
+  }, [sync]);
   const toastTimer = useRef<number | null>(null);
   const deleteUndoTimer = useRef<number | null>(null);
   const editorLineRef = useRef<number | null>(null);
@@ -387,48 +220,9 @@ export function NotesPage({
 
   useEffect(() => {
     const load = async () => {
-      const [loadedNotes, loadedFolders] = await Promise.all([
-        loadWithCache(listNotes, () => readCachedNotes(user.id), (value) => cacheNotes(user.id, value)),
-        loadWithCache(listFolders, () => readCachedFolders(user.id), (value) => cacheFolders(user.id, value)),
-      ]);
-      const outbox = await readOutbox(user.id);
-      for (const note of loadedNotes.value)
-        markSynced(note);
-      let nextNotes: Note[];
-      if (loadedNotes.fromCache) {
-        // Offline: show the cache with unsent edits on top. They are checked on reconnection.
-        nextNotes = applyOutbox(loadedNotes.value, outbox);
-        for (const [id, entry] of Object.entries(outbox)) {
-          baseVersions.current.set(id, entry.baseUpdatedAt);
-          if (entry.base) baseDrafts.current.set(id, entry.base);
-          saveQueue.schedule(id, entry.draft);
-        }
-      } else {
-        const result = reconcile(loadedNotes.value, outbox);
-        for (const [id, entry] of Object.entries(result.replay)) {
-          baseVersions.current.set(id, entry.baseUpdatedAt);
-          if (entry.base) baseDrafts.current.set(id, entry.base);
-          replayVersions.current.set(id, entry.baseUpdatedAt);
-          saveQueue.schedule(id, entry.draft);
-        }
-        const copies = await saveConflictCopies(result.conflicts);
-        if (result.conflicts.length > 0) {
-          flash("Another device changed a note: your offline edits were kept as a copy");
-          void writeOutbox(user.id, result.replay);
-        } else if (result.merged.length > 0) {
-          flash("Changes from another device were merged into your notes");
-        }
-        nextNotes = [...copies, ...result.notes];
-      }
-      // Notes created offline and not yet confirmed by the server.
-      const creates = await readCreates(user.id);
-      for (const [id, create] of Object.entries(creates)) {
-        pendingCreates.current.set(id, create);
-        saveQueue.schedule(id, create.draft);
-        if (!nextNotes.some((note) => note.id === id))
-          nextNotes = [localNote(id, create), ...nextNotes];
-      }
-      setFolders(loadedFolders.value);
+      const loaded = await sync.load();
+      const nextNotes = loaded.notes;
+      setFolders(loaded.folders);
       setNotes(nextNotes);
       const savedId = readLastActiveNoteId();
       const initial = nextNotes.find((note) => note.id === savedId) ?? nextNotes[0] ?? null;
@@ -584,17 +378,7 @@ export function NotesPage({
     }
   }, []);
 
-  const persist = useCallback((note: Note) => {
-    if (!pendingCreates.current.has(note.id) && !baseVersions.current.has(note.id)) {
-      baseVersions.current.set(
-        note.id,
-        syncedVersions.current.get(note.id) ?? note.updatedAt,
-      );
-      const base = syncedDrafts.current.get(note.id);
-      if (base) baseDrafts.current.set(note.id, base);
-    }
-    saveQueue.schedule(note.id, toDraft(note));
-  }, [saveQueue]);
+  const persist = useCallback((note: Note) => sync.edit(note), [sync]);
 
   const pushUndo = useCallback((note: Note, next: Note) => {
     const history = historyRef.current.get(note.id) ?? { undo: [], redo: [] };
@@ -690,7 +474,7 @@ export function NotesPage({
       window.clearTimeout(deleteUndoTimer.current);
     }
     try {
-      const restored = await Promise.all(action.notes.map((note) => restoreNote(note.id)));
+      const restored = await Promise.all(action.notes.map((note) => sync.restore(note.id)));
       setNotes((current) => {
         const next = [...current];
         next.splice(Math.min(action.index, next.length), 0, ...restored);
@@ -716,7 +500,7 @@ export function NotesPage({
     }
     try {
       const ids = action.notes.map((note) => note.id);
-      await Promise.all(ids.map((id) => deleteNoteEverywhere(id)));
+      await Promise.all(ids.map((id) => sync.delete(id)));
       const deleted = new Set(ids);
       for (const id of ids) {
         historyRef.current.delete(id);
@@ -801,24 +585,7 @@ export function NotesPage({
 
   const handleNew = useCallback(async () => {
     try {
-      const id = newNoteId();
-      const folderId = folderScope ?? null;
-      let note: Note;
-      try {
-        if (!navigator.onLine) throw new TypeError("offline");
-        note = await createNote({ ...emptyDraft, id, folderId });
-      } catch (error) {
-        if (!isNetworkError(error)) throw error;
-        // Offline: create it here and let the autosave queue send it later.
-        const create = {
-          folderId,
-          createdAt: new Date().toISOString(),
-          draft: { ...emptyDraft },
-        };
-        pendingCreates.current.set(id, create);
-        note = localNote(id, create);
-        saveQueue.schedule(id, create.draft);
-      }
+      const note = await sync.create(emptyDraft, folderScope ?? null);
       setNotes((current) => [note, ...current]);
       setActiveId(note.id);
       setSelectedIds([note.id]);
@@ -835,7 +602,7 @@ export function NotesPage({
     } catch {
       flash("Could not create note");
     }
-  }, [closeCompactSidebar, flash, folderScope, saveQueue]);
+  }, [closeCompactSidebar, flash, folderScope, sync]);
 
   const selectNote = useCallback(
     (note: Note, extend = false) => {
@@ -919,7 +686,7 @@ export function NotesPage({
     const deletedNotes = notes.filter((note) => selected.has(note.id));
     const deleteIndex = Math.max(0, notes.findIndex((note) => selected.has(note.id)));
     try {
-      await Promise.all(ids.map((id) => deleteNoteEverywhere(id)));
+      await Promise.all(ids.map((id) => sync.delete(id)));
       for (const id of ids) {
         historyRef.current.delete(id);
         saveQueue.discard(id);
@@ -962,7 +729,7 @@ export function NotesPage({
   const duplicateNote = useCallback(
     async (note: Note) => {
       try {
-        const created = await createNote({ ...toDraft(note), folderId: note.folderId ?? null, title: note.title ? `${note.title} (copy)` : "" });
+        const created = await sync.create({ ...toDraft(note), title: note.title ? `${note.title} (copy)` : "" }, note.folderId ?? null);
         setNotes((current) => [created, ...current]);
         setActiveId(created.id);
         setSelectedIds([created.id]);
@@ -979,7 +746,7 @@ export function NotesPage({
     async (note: Note) => {
       const index = Math.max(0, notes.findIndex((item) => item.id === note.id));
       try {
-        await deleteNoteEverywhere(note.id);
+        await sync.delete(note.id);
         saveQueue.discard(note.id);
         setNotes((current) => current.filter((item) => item.id !== note.id));
         setSelectedIds((current) => current.filter((id) => id !== note.id));
@@ -1207,14 +974,7 @@ export function NotesPage({
     try {
       // A note the server has not seen yet is created in its new folder later.
       const onServer = moves.filter((move) => {
-        const create = pendingCreates.current.get(move.noteId);
-        if (create) {
-          create.folderId = move.folderId;
-          // Re-queue the draft so the new folder is also saved on the device.
-          const draft = saveQueue.pendingEntries.get(move.noteId);
-          if (draft) saveQueue.schedule(move.noteId, draft);
-        }
-        return !create;
+        return !sync.moveLocal(move.noteId, move.folderId);
       });
       if (onServer.length > 0) await moveNotes(onServer);
       setMoveUndo(remember ? previous : null);
@@ -1472,7 +1232,7 @@ export function NotesPage({
             }
             if (!navigator.onLine)
               throw new Error("Images cannot be added while offline.");
-            if (pendingCreates.current.has(activeNote.id))
+            if (sync.isUnsynced(activeNote.id))
               throw new Error("Wait for this note to sync before adding images.");
             try {
               return await uploadNoteImage(activeNote.id, file);
@@ -1683,15 +1443,6 @@ export function NotesPage({
 
 function pendingLabel(count: number) {
   return count === 1 ? "1 change" : `${count} changes`;
-}
-
-function toDraft(note: Note): NoteDraft {
-  return {
-    title: note.title,
-    content: note.content,
-    tags: note.tags,
-    favorite: note.favorite,
-  };
 }
 
 function sameDraft(a: NoteDraft | undefined, b: NoteDraft | undefined) {
