@@ -1132,6 +1132,7 @@ export function NotesPage({
       ) : (
         <NotesColumn
           currentUserId={user.id}
+          unsyncedIds={!online || saveState === "error" ? new Set(saveQueue.pendingEntries.keys()) : undefined}
           onShareNote={(note) => { selectNote(note); setShareOpen(true); }}
           title={
             folderScope === undefined
