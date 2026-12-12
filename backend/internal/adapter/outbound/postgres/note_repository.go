@@ -40,9 +40,13 @@ func (r *NoteRepository) Close() {
 }
 
 func (r *NoteRepository) Create(ctx context.Context, ownerID string, draft domain.NoteDraft) (domain.Note, error) {
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	id := draft.ID
+	if id == "" {
+		id = newNoteID()
+	}
 	note := domain.Note{
-		ID:        newNoteID(),
+		ID:        id,
 		FolderID:  draft.FolderID,
 		OwnerID:   ownerID,
 		Title:     draft.Title,
@@ -61,18 +65,30 @@ func (r *NoteRepository) Create(ctx context.Context, ownerID string, draft domai
  insert into notes (id, owner_id, title, content, tags, favorite, created_at, updated_at, folder_id)
  select $1, $2, $3, $4, $5, $6, $7, $8, $9
  where $9::text is null or exists (select 1 from folders where id = $9 and owner_id = $2)
+ on conflict (id) do nothing
  `, note.ID, note.OwnerID, note.Title, note.Content, tags, note.Favorite, note.CreatedAt, note.UpdatedAt, note.FolderID)
 	if err != nil {
 		return domain.Note{}, err
 	}
 	if command.RowsAffected() == 0 {
-		return domain.Note{}, domain.NewNotFoundError("Folder was not found.")
+		var existingOwner string
+		switch err := r.pool.QueryRow(ctx, `select owner_id from notes where id = $1`, note.ID).Scan(&existingOwner); {
+		case errors.Is(err, pgx.ErrNoRows):
+			return domain.Note{}, domain.NewNotFoundError("Folder was not found.")
+		case err != nil:
+			return domain.Note{}, err
+		case existingOwner == ownerID:
+			// A retried creation: hand back the note that already exists.
+			return r.GetByID(ctx, ownerID, note.ID)
+		default:
+			return domain.Note{}, domain.NewConflictError("A note with this id already exists.")
+		}
 	}
 	return cloneNote(note), nil
 }
 
 func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft domain.NoteDraft) (domain.Note, error) {
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	tags, err := json.Marshal(draft.Tags)
 	if err != nil {
 		return domain.Note{}, err
@@ -83,11 +99,17 @@ func (r *NoteRepository) Update(ctx context.Context, ownerID, id string, draft d
 			favorite = case when n.owner_id = $7 then $5 else n.favorite end
 		where n.id = $1 and n.deleted_at is null and (n.owner_id = $7 or exists (
 			select 1 from note_shares s where s.note_id = n.id and s.user_id = $7 and s.accepted and s.role in ('editor', 'collaborator')))
-	`, id, draft.Title, draft.Content, tags, draft.Favorite, now, ownerID)
+			and ($8::timestamptz is null or n.updated_at = $8)
+	`, id, draft.Title, draft.Content, tags, draft.Favorite, now, ownerID, draft.ExpectedUpdatedAt)
 	if err != nil {
 		return domain.Note{}, err
 	}
 	if command.RowsAffected() == 0 {
+		if draft.ExpectedUpdatedAt != nil {
+			if _, err := r.GetByID(ctx, ownerID, id); err == nil {
+				return domain.Note{}, domain.NewConflictError("This note was changed elsewhere.")
+			}
+		}
 		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
 	}
 	return r.GetByID(ctx, ownerID, id)

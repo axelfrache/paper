@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"regexp"
 	"strings"
 	"time"
 )
@@ -66,6 +67,12 @@ type ShareInvite struct {
 }
 
 type NoteDraft struct {
+	// ID is an optional client-generated id used only on creation, so a retried
+	// creation after a lost response returns the same note instead of a duplicate.
+	ID string
+	// ExpectedUpdatedAt is used only on update: when set, the write is refused
+	// with a conflict unless the note still has this UpdatedAt.
+	ExpectedUpdatedAt *time.Time
 	// FolderID is used only on creation; moving uses a separate atomic operation.
 	FolderID *string
 	Title    string
@@ -164,7 +171,12 @@ func (d NoteDraft) Normalize() NoteDraft {
 	return d
 }
 
+var clientNoteID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+
 func (d NoteDraft) Validate() error {
+	if d.ID != "" && !clientNoteID.MatchString(d.ID) {
+		return NewInvalidError("The note id is invalid.")
+	}
 	return nil
 }
 

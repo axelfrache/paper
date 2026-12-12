@@ -87,5 +87,8 @@ export function reconcile(serverNotes: Note[], outbox: Outbox): Reconciliation {
   return { notes: applyOutbox(serverNotes, replay), replay, conflicts };
 }
 
+/** Client-generated note id: lets a retried creation return the same note. */
+export const newNoteId = () => crypto.randomUUID();
+
 export const conflictTitle = (title: string) =>
   `${title.trim() || "Untitled"} (conflict copy)`;
