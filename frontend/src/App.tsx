@@ -1,3 +1,4 @@
+import { localClear } from "./lib/localStore";
 import { useEffect, useRef, useState } from "react";
 import { onAccountDeleted } from "./lib/accountDeletion";
 import { LoginPage } from "./components/LoginPage";
@@ -65,6 +66,7 @@ export default function App() {
   useEffect(() => {
     if (!accountId) return;
     return onAccountDeleted(accountId, () => {
+      void localClear();
       setUser(null);
       setAccountDeleted(true);
     });
@@ -134,6 +136,7 @@ export default function App() {
       aiEnabled={config.aiEnabled}
       onLogout={async () => {
         const result = await logout();
+        await localClear();
         window.location.assign(result.redirectTo || "/");
       }}
     />

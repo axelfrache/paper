@@ -71,3 +71,12 @@ it("does not send a queued follow-up after the account view is disposed", async 
   expect(save).toHaveBeenCalledTimes(1);
   expect(queue.dirty).toBe(false);
 });
+it("reports the drafts still waiting so they can be mirrored to disk", async () => {
+  vi.useFakeTimers();
+  const persist = vi.fn();
+  const queue = new AutosaveQueue(vi.fn().mockResolvedValue(undefined), vi.fn(), 420, persist);
+  queue.schedule("n1", "draft");
+  expect([...persist.mock.calls[0][0]]).toEqual([["n1", "draft"]]);
+  await vi.advanceTimersByTimeAsync(420);
+  expect(persist.mock.calls.at(-1)![0].size).toBe(0);
+});

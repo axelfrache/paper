@@ -1,6 +1,20 @@
 import { useMobileViewport } from "../lib/useMobileViewport";
 import { useBackLayer } from "../lib/useBackLayer";
 import { AutosaveQueue, type SaveState } from "../lib/autosave";
+import {
+  applyOutbox,
+  cacheFolders,
+  cacheNotes,
+  conflictTitle,
+  isNetworkError,
+  loadWithCache,
+  readCachedFolders,
+  readCachedNotes,
+  readOutbox,
+  reconcile,
+  writeOutbox,
+  type Outbox,
+} from "../lib/offline";
 import { prepareNavigation, registerDraftGuard } from "../lib/pwa";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -137,16 +151,71 @@ export function NotesPage({
   const [inviteCount, setInviteCount] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [online, setOnline] = useState(navigator.onLine);
-  const [saveQueue] = useState(() => new AutosaveQueue<NoteDraft>((id, draft) => updateNote(id, draft), setSaveState));
+  // Version of each note a pending draft was edited from, mirrored to disk with the draft.
+  const baseVersions = useRef(new Map<string, string>());
+  const [saveQueue] = useState(
+    () =>
+      new AutosaveQueue<NoteDraft>(
+        (id, draft) => updateNote(id, draft),
+        setSaveState,
+        420,
+        (pending) => {
+          const outbox: Outbox = {};
+          for (const [id, draft] of pending) {
+            const baseUpdatedAt = baseVersions.current.get(id);
+            if (baseUpdatedAt) outbox[id] = { draft, baseUpdatedAt };
+          }
+          for (const id of [...baseVersions.current.keys()])
+            if (!pending.has(id)) baseVersions.current.delete(id);
+          void writeOutbox(user.id, outbox);
+        },
+      ),
+  );
   useEffect(() => registerDraftGuard(() => saveQueue.flush(), () => saveQueue.dirty), [saveQueue]);
+  // Keeps edits made from an outdated copy as a separate note instead of overwriting the server.
+  const saveConflictCopies = useCallback(
+    async (conflicts: { noteId: string; draft: NoteDraft }[]) => {
+      const copies: Note[] = [];
+      for (const { noteId, draft } of conflicts) {
+        saveQueue.discard(noteId);
+        copies.push(
+          await createNote({ ...draft, title: conflictTitle(draft.title) }),
+        );
+      }
+      return copies;
+    },
+    [saveQueue],
+  );
   useEffect(() => {
+    const syncBack = async () => {
+      const pending = saveQueue.pendingEntries;
+      const outbox: Outbox = {};
+      for (const [id, draft] of pending) {
+        const baseUpdatedAt = baseVersions.current.get(id);
+        if (baseUpdatedAt) outbox[id] = { draft, baseUpdatedAt };
+      }
+      if (Object.keys(outbox).length > 0) {
+        try {
+          const server = await listNotes();
+          const result = reconcile(server, outbox);
+          if (result.conflicts.length > 0) {
+            const copies = await saveConflictCopies(result.conflicts);
+            setNotes([...copies, ...result.notes]);
+            flash("Another device changed a note: your edits were kept as a copy");
+          }
+        } catch (error) {
+          if (isNetworkError(error)) return;
+        }
+      }
+      void saveQueue.flush().catch(() => {});
+    };
     const change = () => {
       setOnline(navigator.onLine);
-      if (navigator.onLine) void saveQueue.flush().catch(() => {});
+      if (navigator.onLine) void syncBack();
     };
     window.addEventListener("online", change); window.addEventListener("offline", change);
     return () => { window.removeEventListener("online", change); window.removeEventListener("offline", change); };
-  }, [saveQueue]);
+  }, [saveQueue, saveConflictCopies]);
   const toastTimer = useRef<number | null>(null);
   const deleteUndoTimer = useRef<number | null>(null);
   const editorLineRef = useRef<number | null>(null);
@@ -192,8 +261,33 @@ export function NotesPage({
 
   useEffect(() => {
     const load = async () => {
-      const [nextNotes, nextFolders] = await Promise.all([listNotes(), listFolders()]);
-      setFolders(nextFolders);
+      const [loadedNotes, loadedFolders] = await Promise.all([
+        loadWithCache(listNotes, () => readCachedNotes(user.id), (value) => cacheNotes(user.id, value)),
+        loadWithCache(listFolders, () => readCachedFolders(user.id), (value) => cacheFolders(user.id, value)),
+      ]);
+      const outbox = await readOutbox(user.id);
+      let nextNotes: Note[];
+      if (loadedNotes.fromCache) {
+        // Offline: show the cache with unsent edits on top. They are checked on reconnection.
+        nextNotes = applyOutbox(loadedNotes.value, outbox);
+        for (const [id, entry] of Object.entries(outbox)) {
+          baseVersions.current.set(id, entry.baseUpdatedAt);
+          saveQueue.schedule(id, entry.draft);
+        }
+      } else {
+        const result = reconcile(loadedNotes.value, outbox);
+        for (const [id, entry] of Object.entries(result.replay)) {
+          baseVersions.current.set(id, entry.baseUpdatedAt);
+          saveQueue.schedule(id, entry.draft);
+        }
+        const copies = await saveConflictCopies(result.conflicts);
+        if (result.conflicts.length > 0) {
+          flash("Another device changed a note: your offline edits were kept as a copy");
+          void writeOutbox(user.id, result.replay);
+        }
+        nextNotes = [...copies, ...result.notes];
+      }
+      setFolders(loadedFolders.value);
       setNotes(nextNotes);
       const savedId = readLastActiveNoteId();
       const initial = nextNotes.find((note) => note.id === savedId) ?? nextNotes[0] ?? null;
@@ -350,6 +444,8 @@ export function NotesPage({
   }, []);
 
   const persist = useCallback((note: Note) => {
+    if (!baseVersions.current.has(note.id))
+      baseVersions.current.set(note.id, note.updatedAt);
     saveQueue.schedule(note.id, toDraft(note));
   }, [saveQueue]);
 
