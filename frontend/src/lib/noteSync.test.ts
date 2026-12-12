@@ -261,3 +261,22 @@ it("retries failed saves only when something failed", async () => {
   await vi.waitFor(() => expect(t.notes.get("n1")!.content).toBe("two"));
   expect(toDraft(t.notes.get("n1")!).content).toBe("two");
 });
+
+it("keeps notes created offline in the list while reconciling other notes", async () => {
+  const t = setup();
+  const original = t.put("n1", draft("Plan", "Intro\n\nMiddle\n\nEnd"));
+  await t.sync.load();
+  t.state.down = true;
+  t.sync.edit({ ...original, content: "Intro\n\nMiddle\n\nEnd (mine)" });
+  await expect(t.sync.queue.flush()).rejects.toThrow();
+  const local = await t.sync.create(draft("Born offline"), null, false);
+  t.shown.notes = [local, original];
+  t.state.down = false;
+  t.put("n1", draft("Plan", "Opening\n\nMiddle\n\nEnd"));
+
+  await t.sync.syncBack();
+  expect(t.shown.notes.map((n) => n.id)).toEqual([local.id, "n1"]);
+  expect(t.shown.notes.find((n) => n.id === "n1")!.content).toBe(
+    "Opening\n\nMiddle\n\nEnd (mine)",
+  );
+});

@@ -143,7 +143,7 @@ export class NoteSync {
         title: conflictTitle(draft.title),
       });
       const fresh = await this.api.listNotes();
-      this.events.onNotes(() => [copy, ...fresh]);
+      this.events.onNotes((current) => this.shown(current, fresh, [copy]));
       this.events.onNotice(COPY_NOTICE);
     }
   }
@@ -166,6 +166,15 @@ export class NoteSync {
     for (const [id, create] of this.pendingCreates)
       creates[id] = { ...create, draft: pending.get(id) ?? create.draft };
     void writeCreates(this.userId, creates);
+  }
+
+  /** Server notes to show, plus copies and the notes the server has not seen yet. */
+  private shown(current: Note[], server: Note[], copies: Note[]): Note[] {
+    const known = new Set(server.map((note) => note.id));
+    const local = current.filter(
+      (note) => !known.has(note.id) && this.pendingCreates.has(note.id),
+    );
+    return [...copies, ...local, ...server];
   }
 
   private currentOutbox(): Outbox {
@@ -354,7 +363,9 @@ export class NoteSync {
         }
         const copies = await this.saveConflictCopies(result.conflicts);
         if (copies.length > 0 || result.merged.length > 0) {
-          this.events.onNotes(() => [...copies, ...result.notes]);
+          this.events.onNotes((current) =>
+            this.shown(current, result.notes, copies),
+          );
           this.events.onNotice(copies.length > 0 ? COPY_NOTICE : MERGED_NOTICE);
         }
       } catch (error) {
