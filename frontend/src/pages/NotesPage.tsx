@@ -7,6 +7,7 @@ import {
   cacheNotes,
   conflictTitle,
   isNetworkError,
+  newNoteId,
   loadWithCache,
   readCachedFolders,
   readCachedNotes,
@@ -47,6 +48,7 @@ import { selectedText } from "../lib/markdown/edit";
 import { Toast } from "../components/Toast";
 import { NoteEditor } from "../features/NoteEditor";
 import {
+  APIError,
   createNote,
   deleteNote,
   listNotes,
@@ -153,10 +155,33 @@ export function NotesPage({
   const [online, setOnline] = useState(navigator.onLine);
   // Version of each note a pending draft was edited from, mirrored to disk with the draft.
   const baseVersions = useRef(new Map<string, string>());
+  // Drafts replayed after an offline period are sent with the version they were
+  // edited from, so the server refuses them if the note moved in the meantime.
+  const replayVersions = useRef(new Map<string, string>());
   const [saveQueue] = useState(
     () =>
       new AutosaveQueue<NoteDraft>(
-        (id, draft) => updateNote(id, draft),
+        async (id, draft) => {
+          const expected = replayVersions.current.get(id);
+          try {
+            const saved = await updateNote(id, draft, expected);
+            replayVersions.current.delete(id);
+            return saved;
+          } catch (error) {
+            if (!(error instanceof APIError) || error.status !== 409)
+              throw error;
+            // Changed elsewhere since the offline edit: keep the edit as a copy.
+            replayVersions.current.delete(id);
+            const copy = await createNote({
+              ...draft,
+              id: newNoteId(),
+              title: conflictTitle(draft.title),
+            });
+            const fresh = await listNotes();
+            setNotes([copy, ...fresh]);
+            flash("Another device changed a note: your offline edits were kept as a copy");
+          }
+        },
         setSaveState,
         420,
         (pending) => {
@@ -179,7 +204,11 @@ export function NotesPage({
       for (const { noteId, draft } of conflicts) {
         saveQueue.discard(noteId);
         copies.push(
-          await createNote({ ...draft, title: conflictTitle(draft.title) }),
+          await createNote({
+            ...draft,
+            id: newNoteId(),
+            title: conflictTitle(draft.title),
+          }),
         );
       }
       return copies;
@@ -198,6 +227,8 @@ export function NotesPage({
         try {
           const server = await listNotes();
           const result = reconcile(server, outbox);
+          for (const [id, entry] of Object.entries(result.replay))
+            replayVersions.current.set(id, entry.baseUpdatedAt);
           if (result.conflicts.length > 0) {
             const copies = await saveConflictCopies(result.conflicts);
             setNotes([...copies, ...result.notes]);
@@ -278,6 +309,7 @@ export function NotesPage({
         const result = reconcile(loadedNotes.value, outbox);
         for (const [id, entry] of Object.entries(result.replay)) {
           baseVersions.current.set(id, entry.baseUpdatedAt);
+          replayVersions.current.set(id, entry.baseUpdatedAt);
           saveQueue.schedule(id, entry.draft);
         }
         const copies = await saveConflictCopies(result.conflicts);

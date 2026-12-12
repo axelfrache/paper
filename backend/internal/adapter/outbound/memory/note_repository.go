@@ -44,8 +44,18 @@ func (r *NoteRepository) Create(_ context.Context, ownerID string, draft domain.
 		return domain.Note{}, err
 	}
 	now := time.Now().UTC()
-	id := fmt.Sprintf("note_%d", r.nextID)
-	r.nextID++
+	id := draft.ID
+	if id != "" {
+		if existing, ok := r.notes[id]; ok {
+			if existing.OwnerID == ownerID && !r.isDeleted(id) {
+				return r.view(existing, ownerID), nil
+			}
+			return domain.Note{}, domain.NewConflictError("A note with this id already exists.")
+		}
+	} else {
+		id = fmt.Sprintf("note_%d", r.nextID)
+		r.nextID++
+	}
 
 	note := domain.Note{
 		ID:        id,
@@ -71,6 +81,9 @@ func (r *NoteRepository) Update(_ context.Context, ownerID, id string, draft dom
 		return domain.Note{}, domain.NewNotFoundError("Note %q was not found.", id)
 	}
 
+	if draft.ExpectedUpdatedAt != nil && !note.UpdatedAt.Equal(*draft.ExpectedUpdatedAt) {
+		return domain.Note{}, domain.NewConflictError("This note was changed elsewhere.")
+	}
 	note.Title = draft.Title
 	note.Content = draft.Content
 	note.Tags = cloneTags(draft.Tags)

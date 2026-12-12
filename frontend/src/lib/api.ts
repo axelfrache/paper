@@ -139,17 +139,26 @@ export function listNotes() {
   return request<Note[]>("/api/notes");
 }
 
-export function createNote(draft: NoteDraft & { folderId?: string | null }) {
+export function createNote(
+  draft: NoteDraft & { folderId?: string | null; id?: string },
+) {
   return request<Note>("/api/notes", {
     method: "POST",
     body: JSON.stringify(draft),
   });
 }
 
-export function updateNote(id: string, draft: NoteDraft) {
+/** With expectedUpdatedAt the server refuses (409) if the note changed since that version. */
+export function updateNote(
+  id: string,
+  draft: NoteDraft,
+  expectedUpdatedAt?: string,
+) {
   return request<Note>(`/api/notes/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(draft),
+    body: JSON.stringify(
+      expectedUpdatedAt ? { ...draft, expectedUpdatedAt } : draft,
+    ),
   });
 }
 

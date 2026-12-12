@@ -8,20 +8,24 @@ import (
 )
 
 type noteDraftDTO struct {
-	FolderID *string  `json:"folderId"`
-	Title    string   `json:"title"`
-	Content  string   `json:"content"`
-	Tags     []string `json:"tags"`
-	Favorite bool     `json:"favorite"`
+	ID                string     `json:"id"`
+	ExpectedUpdatedAt *time.Time `json:"expectedUpdatedAt"`
+	FolderID          *string    `json:"folderId"`
+	Title             string     `json:"title"`
+	Content           string     `json:"content"`
+	Tags              []string   `json:"tags"`
+	Favorite          bool       `json:"favorite"`
 }
 
 func (d noteDraftDTO) toDomain() domain.NoteDraft {
 	return domain.NoteDraft{
-		FolderID: d.FolderID,
-		Title:    d.Title,
-		Content:  d.Content,
-		Tags:     d.Tags,
-		Favorite: d.Favorite,
+		ID:                d.ID,
+		ExpectedUpdatedAt: d.ExpectedUpdatedAt,
+		FolderID:          d.FolderID,
+		Title:             d.Title,
+		Content:           d.Content,
+		Tags:              d.Tags,
+		Favorite:          d.Favorite,
 	}
 }
 
