@@ -1,5 +1,5 @@
 export type SaveState = "saved" | "pending" | "saving" | "error";
-// In-memory only: this first PWA release does not promise offline persistence.
+// Pending drafts live in memory; `persist` lets the caller mirror them to disk.
 export class AutosaveQueue<T> {
   private pending = new Map<string, T>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -9,7 +9,12 @@ export class AutosaveQueue<T> {
     private save: (id: string, value: T) => Promise<unknown>,
     private changed: (state: SaveState) => void,
     private delay = 420,
+    /** Called with the drafts still waiting whenever they change, to keep a copy on disk. */
+    private persist?: (pending: ReadonlyMap<string, T>) => void,
   ) {}
+  get pendingEntries(): ReadonlyMap<string, T> {
+    return this.pending;
+  }
   get dirty() {
     return this.pending.size > 0 || this.running.size > 0;
   }
@@ -26,6 +31,7 @@ export class AutosaveQueue<T> {
   }
   schedule(id: string, value: T) {
     this.pending.set(id, value);
+    this.persist?.(this.pending);
     clearTimeout(this.timers.get(id));
     this.timers.set(
       id,
@@ -52,7 +58,10 @@ export class AutosaveQueue<T> {
         while (this.pending.has(id)) {
           const value = this.pending.get(id)!;
           await this.save(id, value);
-          if (this.pending.get(id) === value) this.pending.delete(id);
+          if (this.pending.get(id) === value) {
+            this.pending.delete(id);
+            this.persist?.(this.pending);
+          }
           this.failed.delete(id);
         }
       } catch (error) {
@@ -82,6 +91,7 @@ export class AutosaveQueue<T> {
     clearTimeout(this.timers.get(id));
     this.timers.delete(id);
     this.pending.delete(id);
+    this.persist?.(this.pending);
     this.failed.delete(id);
     this.emit();
   }
