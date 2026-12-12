@@ -157,8 +157,11 @@ export function mergeDrafts(
   else {
     const dmp = new DiffMatchPatch();
     // Exact context only: fuzzy matching would paste an edit onto text that
-    // someone else rewrote instead of reporting the clash.
-    dmp.Match_Threshold = 0;
+    // someone else rewrote instead of reporting the clash. The distance is huge
+    // so that an exact match is accepted wherever it sits: text added earlier in
+    // the note by the other side shifts every later patch.
+    dmp.Match_Threshold = 1e-6;
+    dmp.Match_Distance = 1e9;
     dmp.Patch_DeleteThreshold = 0;
     const [patched, applied] = dmp.patch_apply(
       dmp.patch_make(base.content, mine.content),

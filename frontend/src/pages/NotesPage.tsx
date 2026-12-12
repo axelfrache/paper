@@ -164,6 +164,13 @@ export function NotesPage({
   const baseDrafts = useRef(new Map<string, NoteDraft>());
   // Last content known to match the server, used as the base of the next offline edit.
   const syncedDrafts = useRef(new Map<string, NoteDraft>());
+  // The server's updatedAt for that content. Local edits change note.updatedAt
+  // on the client, so only this one can be compared with the server later.
+  const syncedVersions = useRef(new Map<string, string>());
+  const markSynced = (note: Note) => {
+    syncedDrafts.current.set(note.id, toDraft(note));
+    syncedVersions.current.set(note.id, note.updatedAt);
+  };
   // Drafts replayed after an offline period are sent with the version they were
   // edited from, so the server refuses them if the note moved in the meantime.
   const replayVersions = useRef(new Map<string, string>());
@@ -184,7 +191,7 @@ export function NotesPage({
               folderId: create.folderId,
             });
             pendingCreates.current.delete(id);
-            syncedDrafts.current.set(id, toDraft(created));
+            markSynced(created);
             void refreshCachedNote(user.id, created);
             setNotes((current) =>
               current.map((note) =>
@@ -203,7 +210,7 @@ export function NotesPage({
           try {
             const saved = await updateNote(id, draft, expected);
             replayVersions.current.delete(id);
-            syncedDrafts.current.set(id, toDraft(saved));
+            markSynced(saved);
             void refreshCachedNote(user.id, saved);
             return saved;
           } catch (error) {
@@ -295,7 +302,7 @@ export function NotesPage({
           const server = await listNotes();
           const result = reconcile(server, outbox);
           for (const note of server)
-            syncedDrafts.current.set(note.id, toDraft(note));
+            markSynced(note);
           for (const [id, entry] of Object.entries(result.replay)) {
             replayVersions.current.set(id, entry.baseUpdatedAt);
             if (result.merged.includes(id)) {
@@ -386,7 +393,7 @@ export function NotesPage({
       ]);
       const outbox = await readOutbox(user.id);
       for (const note of loadedNotes.value)
-        syncedDrafts.current.set(note.id, toDraft(note));
+        markSynced(note);
       let nextNotes: Note[];
       if (loadedNotes.fromCache) {
         // Offline: show the cache with unsent edits on top. They are checked on reconnection.
@@ -579,7 +586,10 @@ export function NotesPage({
 
   const persist = useCallback((note: Note) => {
     if (!pendingCreates.current.has(note.id) && !baseVersions.current.has(note.id)) {
-      baseVersions.current.set(note.id, note.updatedAt);
+      baseVersions.current.set(
+        note.id,
+        syncedVersions.current.get(note.id) ?? note.updatedAt,
+      );
       const base = syncedDrafts.current.get(note.id);
       if (base) baseDrafts.current.set(note.id, base);
     }

@@ -164,3 +164,19 @@ it("merges instead of copying when the server note moved but edits do not clash"
   );
   expect(result.conflicts.map((c) => c.noteId)).toEqual(["n2"]);
 });
+
+it("merges when the other side added text earlier, shifting the position", () => {
+  const start = full("Plan", "Intro line - edited while server down");
+  const mine = full("Plan", "Intro line - edited while server down (local)");
+  const theirs = full("Plan", "Opening line - edited while server down");
+  expect(mergeDrafts(start, mine, theirs)?.content).toBe(
+    "Opening line - edited while server down (local)",
+  );
+});
+
+it("still reports a clash when the other side rewrote the same sentence", () => {
+  const start = full("Plan", "Intro line - edited while server down");
+  const mine = full("Plan", "Intro line - edited while server down (local)");
+  const theirs = full("Plan", "Intro line - changed completely elsewhere");
+  expect(mergeDrafts(start, mine, theirs)).toBeNull();
+});
