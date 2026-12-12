@@ -12,6 +12,7 @@ import {
   readCachedFolders,
   readCachedNotes,
   readCreates,
+  refreshCachedNote,
   readOutbox,
   reconcile,
   writeCreates,
@@ -159,6 +160,10 @@ export function NotesPage({
   const [online, setOnline] = useState(navigator.onLine);
   // Version of each note a pending draft was edited from, mirrored to disk with the draft.
   const baseVersions = useRef(new Map<string, string>());
+  // The note content at that version, so an edit can be merged with newer server changes.
+  const baseDrafts = useRef(new Map<string, NoteDraft>());
+  // Last content known to match the server, used as the base of the next offline edit.
+  const syncedDrafts = useRef(new Map<string, NoteDraft>());
   // Drafts replayed after an offline period are sent with the version they were
   // edited from, so the server refuses them if the note moved in the meantime.
   const replayVersions = useRef(new Map<string, string>());
@@ -179,6 +184,8 @@ export function NotesPage({
               folderId: create.folderId,
             });
             pendingCreates.current.delete(id);
+            syncedDrafts.current.set(id, toDraft(created));
+            void refreshCachedNote(user.id, created);
             setNotes((current) =>
               current.map((note) =>
                 note.id === id
@@ -196,6 +203,8 @@ export function NotesPage({
           try {
             const saved = await updateNote(id, draft, expected);
             replayVersions.current.delete(id);
+            syncedDrafts.current.set(id, toDraft(saved));
+            void refreshCachedNote(user.id, saved);
             return saved;
           } catch (error) {
             if (!(error instanceof APIError) || error.status !== 409)
@@ -218,10 +227,18 @@ export function NotesPage({
           const outbox: Outbox = {};
           for (const [id, draft] of pending) {
             const baseUpdatedAt = baseVersions.current.get(id);
-            if (baseUpdatedAt) outbox[id] = { draft, baseUpdatedAt };
+            if (baseUpdatedAt)
+              outbox[id] = {
+                draft,
+                baseUpdatedAt,
+                base: baseDrafts.current.get(id),
+              };
           }
           for (const id of [...baseVersions.current.keys()])
-            if (!pending.has(id)) baseVersions.current.delete(id);
+            if (!pending.has(id)) {
+              baseVersions.current.delete(id);
+              baseDrafts.current.delete(id);
+            }
           void writeOutbox(user.id, outbox);
           const creates: Creates = {};
           for (const [id, create] of pendingCreates.current)
@@ -266,18 +283,35 @@ export function NotesPage({
       const outbox: Outbox = {};
       for (const [id, draft] of pending) {
         const baseUpdatedAt = baseVersions.current.get(id);
-        if (baseUpdatedAt) outbox[id] = { draft, baseUpdatedAt };
+        if (baseUpdatedAt)
+          outbox[id] = {
+            draft,
+            baseUpdatedAt,
+            base: baseDrafts.current.get(id),
+          };
       }
       if (Object.keys(outbox).length > 0) {
         try {
           const server = await listNotes();
           const result = reconcile(server, outbox);
-          for (const [id, entry] of Object.entries(result.replay))
+          for (const note of server)
+            syncedDrafts.current.set(note.id, toDraft(note));
+          for (const [id, entry] of Object.entries(result.replay)) {
             replayVersions.current.set(id, entry.baseUpdatedAt);
-          if (result.conflicts.length > 0) {
-            const copies = await saveConflictCopies(result.conflicts);
+            if (result.merged.includes(id)) {
+              baseVersions.current.set(id, entry.baseUpdatedAt);
+              if (entry.base) baseDrafts.current.set(id, entry.base);
+              saveQueue.schedule(id, entry.draft);
+            }
+          }
+          const copies = await saveConflictCopies(result.conflicts);
+          if (copies.length > 0 || result.merged.length > 0) {
             setNotes([...copies, ...result.notes]);
-            flash("Another device changed a note: your edits were kept as a copy");
+            flash(
+              copies.length > 0
+                ? "Another device changed a note: your edits were kept as a copy"
+                : "Changes from another device were merged into your notes",
+            );
           }
         } catch (error) {
           if (isNetworkError(error)) return;
@@ -342,18 +376,22 @@ export function NotesPage({
         loadWithCache(listFolders, () => readCachedFolders(user.id), (value) => cacheFolders(user.id, value)),
       ]);
       const outbox = await readOutbox(user.id);
+      for (const note of loadedNotes.value)
+        syncedDrafts.current.set(note.id, toDraft(note));
       let nextNotes: Note[];
       if (loadedNotes.fromCache) {
         // Offline: show the cache with unsent edits on top. They are checked on reconnection.
         nextNotes = applyOutbox(loadedNotes.value, outbox);
         for (const [id, entry] of Object.entries(outbox)) {
           baseVersions.current.set(id, entry.baseUpdatedAt);
+          if (entry.base) baseDrafts.current.set(id, entry.base);
           saveQueue.schedule(id, entry.draft);
         }
       } else {
         const result = reconcile(loadedNotes.value, outbox);
         for (const [id, entry] of Object.entries(result.replay)) {
           baseVersions.current.set(id, entry.baseUpdatedAt);
+          if (entry.base) baseDrafts.current.set(id, entry.base);
           replayVersions.current.set(id, entry.baseUpdatedAt);
           saveQueue.schedule(id, entry.draft);
         }
@@ -361,6 +399,8 @@ export function NotesPage({
         if (result.conflicts.length > 0) {
           flash("Another device changed a note: your offline edits were kept as a copy");
           void writeOutbox(user.id, result.replay);
+        } else if (result.merged.length > 0) {
+          flash("Changes from another device were merged into your notes");
         }
         nextNotes = [...copies, ...result.notes];
       }
@@ -529,8 +569,11 @@ export function NotesPage({
   }, []);
 
   const persist = useCallback((note: Note) => {
-    if (!pendingCreates.current.has(note.id) && !baseVersions.current.has(note.id))
+    if (!pendingCreates.current.has(note.id) && !baseVersions.current.has(note.id)) {
       baseVersions.current.set(note.id, note.updatedAt);
+      const base = syncedDrafts.current.get(note.id);
+      if (base) baseDrafts.current.set(note.id, base);
+    }
     saveQueue.schedule(note.id, toDraft(note));
   }, [saveQueue]);
 

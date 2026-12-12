@@ -4,6 +4,7 @@ import { APIError } from "./api";
 import { localClear, localGet, localSet } from "./localStore";
 import {
   loadWithCache,
+  mergeDrafts,
   localNote,
   readCreates,
   writeCreates,
@@ -99,4 +100,67 @@ it("keeps notes created offline per user and shows them as local notes", async (
   });
   await writeCreates("u1", {});
   expect(await readCreates("u1")).toEqual({});
+});
+
+const full = (title: string, content: string, tags: string[] = []) => ({
+  title,
+  content,
+  tags,
+  favorite: false,
+});
+const base = full("Plan", "Intro\n\nOne\n\nTwo\n\nThree", ["a"]);
+
+it("merges edits made to different parts of the same note", () => {
+  const mine = full("Plan", "Intro\n\nOne mine\n\nTwo\n\nThree", ["a"]);
+  const theirs = full("Plan", "Intro\n\nOne\n\nTwo\n\nThree theirs", ["a"]);
+  expect(mergeDrafts(base, mine, theirs)?.content).toBe(
+    "Intro\n\nOne mine\n\nTwo\n\nThree theirs",
+  );
+});
+
+it("takes the side that changed, and gives up when both changed the title", () => {
+  const renamed = full("Renamed", base.content, ["a"]);
+  expect(mergeDrafts(base, base, renamed)?.title).toBe("Renamed");
+  expect(mergeDrafts(base, renamed, base)?.title).toBe("Renamed");
+  expect(mergeDrafts(base, renamed, full("Other", base.content, ["a"]))).toBeNull();
+});
+
+it("gives up when the same text was changed in conflicting ways", () => {
+  const mine = full("Plan", "Intro\n\nOne mine\n\nTwo\n\nThree", ["a"]);
+  const theirs = full("Plan", "Intro\n\nOne theirs\n\nTwo\n\nThree", ["a"]);
+  expect(mergeDrafts(base, mine, theirs)).toBeNull();
+});
+
+it("keeps tag additions and removals from both sides", () => {
+  const start = full("t", "c", ["a", "b"]);
+  const merged = mergeDrafts(
+    start,
+    full("t", "c", ["a", "b", "mine"]),
+    full("t", "c", ["a", "theirs"]),
+  );
+  expect([...merged!.tags].sort()).toEqual(["a", "mine", "theirs"]);
+});
+
+it("merges instead of copying when the server note moved but edits do not clash", () => {
+  const server = {
+    ...note("n1", "t2"),
+    title: "Plan",
+    content: "Intro\n\nOne\n\nTwo\n\nThree theirs",
+    tags: ["a"],
+  };
+  const outbox: Outbox = {
+    n1: {
+      draft: full("Plan", "Intro\n\nOne mine\n\nTwo\n\nThree", ["a"]),
+      baseUpdatedAt: "t1",
+      base,
+    },
+    n2: { draft: draft("lost"), baseUpdatedAt: "t1", base: full("x", "y") },
+  };
+  const result = reconcile([server, note("n2", "t5", "n2")], outbox);
+  expect(result.merged).toEqual(["n1"]);
+  expect(result.replay.n1.baseUpdatedAt).toBe("t2");
+  expect(result.replay.n1.draft.content).toBe(
+    "Intro\n\nOne mine\n\nTwo\n\nThree theirs",
+  );
+  expect(result.conflicts.map((c) => c.noteId)).toEqual(["n2"]);
 });
