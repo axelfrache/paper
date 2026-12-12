@@ -22,6 +22,38 @@ export const readCachedFolders = (userId: string) =>
 export const cacheFolders = (userId: string, folders: Folder[]) =>
   localSet(key(userId, "folders"), folders);
 
+/** A note created on this device that the server does not know yet. */
+export type PendingCreate = {
+  folderId: string | null;
+  createdAt: string;
+  draft: NoteDraft;
+};
+export type Creates = Record<string, PendingCreate>;
+
+export async function readCreates(userId: string): Promise<Creates> {
+  return (await localGet<Creates>(key(userId, "creates"))) ?? {};
+}
+
+export async function writeCreates(userId: string, creates: Creates) {
+  if (Object.keys(creates).length === 0)
+    return localDelete(key(userId, "creates"));
+  return localSet(key(userId, "creates"), creates);
+}
+
+/** Builds the note shown locally for a creation the server has not confirmed yet. */
+export function localNote(id: string, create: PendingCreate): Note {
+  return {
+    ...create.draft,
+    id,
+    folderId: create.folderId,
+    role: "owner",
+    shared: false,
+    participants: [],
+    createdAt: create.createdAt,
+    updatedAt: create.createdAt,
+  };
+}
+
 export async function readOutbox(userId: string): Promise<Outbox> {
   return (await localGet<Outbox>(key(userId, "outbox"))) ?? {};
 }

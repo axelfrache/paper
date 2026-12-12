@@ -4,6 +4,9 @@ import { APIError } from "./api";
 import { localClear, localGet, localSet } from "./localStore";
 import {
   loadWithCache,
+  localNote,
+  readCreates,
+  writeCreates,
   reconcile,
   readOutbox,
   writeOutbox,
@@ -75,4 +78,25 @@ it("falls back to the cache only when the network fails", async () => {
   const online = await loadWithCache(async () => ["fresh"], async () => undefined, write);
   expect(online.fromCache).toBe(false);
   expect(write).toHaveBeenCalledWith(["fresh"]);
+});
+
+it("keeps notes created offline per user and shows them as local notes", async () => {
+  const create = {
+    folderId: "f1",
+    createdAt: "2026-02-01T10:00:00Z",
+    draft: draft("New"),
+  };
+  await writeCreates("u1", { n9: create });
+  expect(await readCreates("u2")).toEqual({});
+  const stored = await readCreates("u1");
+  expect(stored.n9.draft.title).toBe("New");
+  expect(localNote("n9", stored.n9)).toMatchObject({
+    id: "n9",
+    title: "New",
+    folderId: "f1",
+    role: "owner",
+    updatedAt: "2026-02-01T10:00:00Z",
+  });
+  await writeCreates("u1", {});
+  expect(await readCreates("u1")).toEqual({});
 });
