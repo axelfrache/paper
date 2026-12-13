@@ -36,6 +36,10 @@ type Auth struct {
 	aead         cipher.AEAD
 	config       AuthConfig
 	now          func() time.Time
+	// registration decides at request time whether sign-ups are open.
+	registration func(context.Context) bool
+	// setupRequired reports whether the instance still waits for its first account.
+	setupRequired func(context.Context) bool
 }
 
 type loginState struct {
@@ -88,15 +92,42 @@ func newAuth(sessions port.SessionRepository, config AuthConfig) (*Auth, error) 
 	return &Auth{sessions: sessions, aead: aead, config: config, now: time.Now}, nil
 }
 
-func (s *Auth) Config() domain.AuthConfig {
-	return domain.AuthConfig{Provider: s.providerName, RegistrationEnabled: s.config.RegistrationEnabled}
+// SetRegistrationPolicy lets an administrator open or close sign-ups without a restart.
+func (s *Auth) SetRegistrationPolicy(policy func(context.Context) bool) {
+	s.registration = policy
+}
+
+// SetSetupCheck wires the first-run check shown to the login screen.
+func (s *Auth) SetSetupCheck(check func(context.Context) bool) {
+	s.setupRequired = check
+}
+
+func (s *Auth) registrationEnabled(ctx context.Context) bool {
+	if s.registration != nil {
+		return s.registration(ctx)
+	}
+	return s.config.RegistrationEnabled
+}
+
+func (s *Auth) Config(ctx context.Context) domain.AuthConfig {
+	config := domain.AuthConfig{Provider: s.providerName, RegistrationEnabled: s.registrationEnabled(ctx)}
+	if s.setupRequired != nil {
+		config.SetupRequired = s.setupRequired(ctx)
+	}
+	return config
+}
+
+// StartSession signs in a user that was just authenticated by other means (first-run setup).
+func (s *Auth) StartSession(ctx context.Context, user domain.User, returnTo string) (domain.LoginResult, error) {
+	return s.passwordSession(ctx, user, returnTo)
 }
 
 func (s *Auth) BeginLogin(register bool, returnTo string) (domain.LoginStart, error) {
+	ctx := context.Background()
 	if s.provider == nil {
 		return domain.LoginStart{}, domain.NewInvalidError("This authentication provider does not support redirect login.")
 	}
-	if register && !s.config.RegistrationEnabled {
+	if register && !s.registrationEnabled(ctx) {
 		return domain.LoginStart{}, domain.NewForbiddenError("Account registration is disabled.")
 	}
 	state, err := randomToken(24)
@@ -172,7 +203,7 @@ func (s *Auth) RegisterWithPassword(ctx context.Context, email, name, password, 
 	if s.credentials == nil {
 		return domain.LoginResult{}, domain.NewInvalidError("Password login is not enabled.")
 	}
-	if !s.config.RegistrationEnabled {
+	if !s.registrationEnabled(ctx) {
 		return domain.LoginResult{}, domain.NewForbiddenError("Account registration is disabled.")
 	}
 	user, err := s.credentials.Register(ctx, email, name, password)
@@ -242,10 +273,24 @@ func (s *Auth) Authenticate(ctx context.Context, sessionToken string) (domain.Us
 		_ = s.sessions.Delete(ctx, session.ID)
 		return domain.User{}, domain.NewUnauthorizedError("The session is invalid or expired.")
 	}
-	session.User.SessionID = session.ID
 	if session.TokenEnvelope == "" {
+		if s.credentials != nil {
+			// Local sessions copy the account at login: read it again so role
+			// changes apply at once and a disabled or deleted account is cut off.
+			current, err := s.credentials.Lookup(ctx, session.User.ID)
+			if err != nil {
+				var appErr *domain.AppError
+				if errors.As(err, &appErr) && appErr.Kind == domain.KindUnauthorized {
+					_ = s.sessions.Delete(ctx, session.ID)
+				}
+				return domain.User{}, err
+			}
+			session.User = current
+		}
+		session.User.SessionID = session.ID
 		return session.User, nil
 	}
+	session.User.SessionID = session.ID
 	var tokens domain.IdentityTokens
 	if err := s.open(session.TokenEnvelope, &tokens); err != nil {
 		_ = s.sessions.Delete(ctx, session.ID)

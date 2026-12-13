@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -34,6 +36,10 @@ func main() {
 
 	cfg := config.Load()
 
+	if len(os.Args) > 1 && os.Args[1] == "admin" {
+		os.Exit(runAdminCommand(cfg, os.Args[2:]))
+	}
+
 	if cfg.AIProvider == "ai-gateway" && cfg.AIAPIKey == "" {
 		log.Println("warning: AI_API_KEY/AI_GATEWAY_API_KEY is not set; ai-gateway actions will fail.")
 	}
@@ -57,6 +63,8 @@ func main() {
 		PostLogoutRedirectURL: cfg.AuthPublicURL,
 	}
 	var authService *service.Auth
+	var local *authadapter.Local
+	var localUsers port.UserRepository
 	switch cfg.AuthProvider {
 	case "dev":
 		provider := authadapter.NewDev(domain.User{
@@ -85,7 +93,8 @@ func main() {
 			log.Fatalf("user database connection failed: %v", uerr)
 		}
 		defer users.Close()
-		local := authadapter.NewLocal(users)
+		localUsers = users
+		local = authadapter.NewLocal(users)
 		if cfg.AuthLocalAdminEmail != "" {
 			if cfg.AuthLocalAdminPassword == "" {
 				log.Fatal("AUTH_LOCAL_ADMIN_PASSWORD is required when AUTH_LOCAL_ADMIN_EMAIL is set")
@@ -171,6 +180,33 @@ func main() {
 	go liveStore.Run(cleanupCtx)
 	liveService := service.NewLive(notes, liveStore)
 
+	var localAdmin *httpadapter.LocalAdmin
+	if local != nil {
+		settings, serr := postgres.NewSettingsRepository(startupCtx, cfg.DatabaseURL)
+		if serr != nil {
+			log.Fatalf("settings database connection failed: %v", serr)
+		}
+		defer settings.Close()
+		adminService := service.NewAdmin(localUsers, local, sessions, profiles, settings, service.AdminConfig{
+			RegistrationDefault: cfg.AuthRegistration,
+			RegistrationLocked:  cfg.AuthRegistrationFixed,
+		})
+		authService.SetRegistrationPolicy(adminService.RegistrationEnabled)
+		setupToken := ""
+		if count, cerr := localUsers.Count(startupCtx); cerr != nil {
+			log.Fatalf("user count failed: %v", cerr)
+		} else if count == 0 {
+			setupToken = newSetupToken()
+			log.Printf("Paper has no account yet. Open %s and create the administrator with this setup token: %s", cfg.AuthPublicURL, setupToken)
+		}
+		setupService := service.NewSetup(localUsers, local, setupToken)
+		authService.SetSetupCheck(func(ctx context.Context) bool {
+			required, _ := setupService.Required(ctx)
+			return required
+		})
+		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService}
+	}
+
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{
 		CookieSecure: cfg.AuthCookieSecure,
 		AIEnabled:    aiEnabled,
@@ -183,7 +219,7 @@ func main() {
 		AIBurst:       cfg.RateLimitAIBurst,
 		APIPerMinute:  cfg.RateLimitAPIPerMinute,
 		APIBurst:      cfg.RateLimitAPIBurst,
-	}, cfg.AllowedOrigins)
+	}, cfg.AllowedOrigins, localAdmin)
 	server := httpadapter.NewServer(cfg.Addr(), router, cfg.AITimeout+30*time.Second)
 
 	go func() {
@@ -230,4 +266,40 @@ func purgeExpiredNotesPeriodically(notes port.NoteRepository, images port.ImageS
 			cancel()
 		}
 	}
+}
+
+func newSetupToken() string {
+	value := make([]byte, 12)
+	if _, err := rand.Read(value); err != nil {
+		log.Fatalf("setup token generation failed: %v", err)
+	}
+	return hex.EncodeToString(value)
+}
+
+// runAdminCommand runs the maintenance commands: `paper admin recover <email>`
+// is the way back in when every administrator is locked out.
+func runAdminCommand(cfg config.Config, args []string) int {
+	if cfg.AuthProvider != "local" {
+		fmt.Fprintln(os.Stderr, "admin commands need AUTH_PROVIDER=local")
+		return 2
+	}
+	if len(args) != 2 || args[0] != "recover" {
+		fmt.Fprintln(os.Stderr, "usage: paper admin recover <email>")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	users, err := postgres.NewUserRepository(ctx, cfg.DatabaseURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "database connection failed: %v\n", err)
+		return 1
+	}
+	defer users.Close()
+	password := newSetupToken()
+	if err := authadapter.NewLocal(users).Recover(ctx, args[1], password); err != nil {
+		fmt.Fprintf(os.Stderr, "recover failed: %v\n", err)
+		return 1
+	}
+	fmt.Printf("%s is an enabled administrator again.\nNew password: %s\nChange it after signing in.\n", args[1], password)
+	return 0
 }

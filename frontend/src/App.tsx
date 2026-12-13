@@ -3,6 +3,7 @@ import { loadWithCache } from "./lib/offline";
 import { useEffect, useRef, useState } from "react";
 import { onAccountDeleted } from "./lib/accountDeletion";
 import { LoginPage } from "./components/LoginPage";
+import { SetupPage } from "./components/SetupPage";
 import {
   APIError,
   getAuthConfig,
@@ -125,6 +126,10 @@ export default function App() {
         </button>
       </div>
     );
+  }
+
+  if (!user && config.setupRequired) {
+    return <SetupPage />;
   }
 
   if (!user) {

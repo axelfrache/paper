@@ -97,11 +97,13 @@ type StoredImage struct {
 }
 
 type AuthService interface {
-	Config() domain.AuthConfig
+	Config(ctx context.Context) domain.AuthConfig
 	BeginLogin(register bool, returnTo string) (domain.LoginStart, error)
 	CompleteLogin(ctx context.Context, stateToken, state, code string) (domain.LoginResult, error)
 	LoginWithPassword(ctx context.Context, email, password, returnTo string) (domain.LoginResult, error)
 	RegisterWithPassword(ctx context.Context, email, name, password, returnTo string) (domain.LoginResult, error)
+	// StartSession signs in a user already authenticated by other means, such as first-run setup.
+	StartSession(ctx context.Context, user domain.User, returnTo string) (domain.LoginResult, error)
 	HoldSession(ctx context.Context, sessionToken string, write bool) (func(), error)
 	Authenticate(ctx context.Context, sessionToken string) (domain.User, error)
 	Logout(ctx context.Context, sessionToken string) (string, error)
@@ -118,12 +120,48 @@ type IdentityProvider interface {
 type CredentialProvider interface {
 	Register(ctx context.Context, email, name, password string) (domain.User, error)
 	Authenticate(ctx context.Context, email, password string) (domain.User, error)
+	// Lookup returns the current state of an account, so roles and bans apply to open sessions.
+	Lookup(ctx context.Context, id string) (domain.User, error)
+	// SetPassword replaces the password of an account.
+	SetPassword(ctx context.Context, id, password string) error
+	// CreateFirstAdmin creates an administrator only while no account exists.
+	CreateFirstAdmin(ctx context.Context, email, name, password string) (domain.User, error)
 }
 
 type UserRepository interface {
 	Create(ctx context.Context, record domain.UserRecord) error
+	// CreateFirst stores the record only when the table is empty and reports whether it did.
+	CreateFirst(ctx context.Context, record domain.UserRecord) (bool, error)
+	GetByID(ctx context.Context, id string) (domain.UserRecord, error)
 	GetByEmail(ctx context.Context, email string) (domain.UserRecord, error)
+	List(ctx context.Context) ([]domain.UserRecord, error)
+	Count(ctx context.Context) (int, error)
 	SetRoles(ctx context.Context, id string, roles []string) error
+	SetDisabled(ctx context.Context, id string, disabled bool) error
+	SetPasswordHash(ctx context.Context, id, hash string) error
+}
+
+// SettingsRepository stores instance settings edited from the admin screens.
+type SettingsRepository interface {
+	Get(ctx context.Context, key string) (string, bool, error)
+	Set(ctx context.Context, key, value string) error
+}
+
+// AdminService manages the accounts and settings of a local instance.
+type AdminService interface {
+	ListUsers(ctx context.Context) ([]domain.ManagedUser, error)
+	SetAdmin(ctx context.Context, id string, admin bool) error
+	SetDisabled(ctx context.Context, id string, disabled bool) error
+	ResetPassword(ctx context.Context, id, password string) error
+	DeleteUser(ctx context.Context, id string) error
+	Settings(ctx context.Context) (domain.AdminSettings, error)
+	SetRegistration(ctx context.Context, enabled bool) (domain.AdminSettings, error)
+}
+
+// SetupService creates the first administrator of a fresh local instance.
+type SetupService interface {
+	Required(ctx context.Context) (bool, error)
+	Complete(ctx context.Context, token, email, name, password string) (domain.User, error)
 }
 
 type ProfileService interface {
@@ -150,6 +188,8 @@ type SessionRepository interface {
 	Hold(ctx context.Context, id string, write bool) (func(), error)
 	Get(ctx context.Context, id string) (domain.Session, error)
 	Delete(ctx context.Context, id string) error
+	// DeleteByUser signs an account out of every device.
+	DeleteByUser(ctx context.Context, userID string) error
 }
 
 // LiveEvent is a realtime change fanned out to every replica.

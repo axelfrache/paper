@@ -31,6 +31,16 @@ func (p *credentialProviderStub) Authenticate(_ context.Context, _, _ string) (d
 	return p.user, nil
 }
 
+func (p *credentialProviderStub) Lookup(_ context.Context, _ string) (domain.User, error) {
+	return p.user, nil
+}
+
+func (p *credentialProviderStub) SetPassword(context.Context, string, string) error { return nil }
+
+func (p *credentialProviderStub) CreateFirstAdmin(_ context.Context, _, _, _ string) (domain.User, error) {
+	return p.user, nil
+}
+
 func TestCredentialAuthLogsInAndCreatesSession(t *testing.T) {
 	provider := &credentialProviderStub{user: domain.User{ID: "user-1", Email: "person@example.com"}}
 	sessions := newSessionRepositoryStub()
@@ -38,8 +48,8 @@ func TestCredentialAuthLogsInAndCreatesSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if auth.Config().Provider != "local" {
-		t.Fatalf("unexpected provider name %q", auth.Config().Provider)
+	if auth.Config(context.Background()).Provider != "local" {
+		t.Fatalf("unexpected provider name %q", auth.Config(context.Background()).Provider)
 	}
 	result, err := auth.LoginWithPassword(context.Background(), "person@example.com", "supersecret", "/notes")
 	if err != nil {

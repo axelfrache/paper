@@ -64,6 +64,8 @@ See [.env.example](.env.example) for all settings. Docker Compose reads `.env`: 
 > [!WARNING]
 > The default `dev` authentication provides a single local user without login. For a public deployment, use `local` or `oidc`, set a strong `AUTH_SESSION_SECRET`, configure `AUTH_PUBLIC_URL`, and enable `AUTH_COOKIE_SECURE` over HTTPS. OIDC also requires the identity-provider settings listed in `.env.example`.
 
+With `AUTH_PROVIDER=local`, a fresh instance asks for its first administrator: open Paper and use the setup token printed in the server log. Administrators then manage accounts from **Account → Manage users** (promote, disable, reset a password, delete, open or close sign-ups). If every administrator is locked out, `paper admin recover <email>` makes an account an enabled administrator again with a new password.
+
 ### AI
 
 Ask Paper uses chat completions with tool calling and JSON-schema responses on `openai-compatible` and `ai-gateway`, so the chosen model must support both. In the all-notes scope the model searches and reads notes through read-only tools that Paper runs with the current user's permissions, and only quoted passages found in what was actually sent are shown. `ollama` keeps the single-prompt behaviour.

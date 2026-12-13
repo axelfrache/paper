@@ -168,6 +168,11 @@ func (r *SessionRepository) Delete(ctx context.Context, id string) error {
 	return err
 }
 
+func (r *SessionRepository) DeleteByUser(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, `delete from auth_sessions where user_id = $1`, userID)
+	return err
+}
+
 func (r *SessionRepository) migrate(ctx context.Context) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

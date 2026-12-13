@@ -6298,3 +6298,213 @@ span.account-avatar-lg {
 .assistant-citations button { border: 0; background: transparent; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
 .assistant-citations p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-consulted-count { display: block; margin-top: 8px; color: var(--muted); font-size: 11px; }
+
+.account-manage-users {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  margin-top: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: var(--muted-strong);
+  background: var(--surface);
+  font-size: 11.5px;
+}
+
+.account-manage-users:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.admin-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(640px, calc(100vh - 48px));
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.admin-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-dialog::backdrop {
+  background: var(--scrim);
+}
+
+.admin-dialog header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.admin-dialog header strong {
+  flex: 1;
+  font-size: 14px;
+}
+
+.admin-dialog header button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.admin-dialog header button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.admin-setting {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12.5px;
+}
+
+.admin-setting small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.admin-error {
+  flex: none;
+  margin: 10px 16px 0;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  font-size: 12px;
+}
+
+.admin-users {
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.admin-users li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.admin-users li[data-disabled] .admin-user-name {
+  opacity: 0.55;
+}
+
+.admin-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.admin-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.admin-user-name {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.admin-user-name strong,
+.admin-user-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-user-name strong {
+  font-size: 13px;
+}
+
+.admin-user-name small,
+.admin-user-panel small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.admin-user-badges {
+  display: flex;
+  flex: none;
+  gap: 5px;
+}
+
+.admin-user-badges span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 999px;
+  padding: 2px 7px;
+  color: var(--muted-strong);
+  background: var(--hover);
+  font-size: 10.5px;
+}
+
+.admin-user-actions,
+.admin-user-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-user-actions button,
+.admin-user-panel button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 4px 8px;
+  color: var(--muted-strong);
+  background: var(--surface);
+  font-size: 11.5px;
+}
+
+.admin-user-actions button:hover:not(:disabled),
+.admin-user-panel button:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.admin-user-actions button.danger,
+.admin-user-panel button.danger {
+  color: var(--danger);
+}
+
+.admin-user-panel input {
+  min-width: 220px;
+  flex: 1;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 5px 8px;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 12px;
+}

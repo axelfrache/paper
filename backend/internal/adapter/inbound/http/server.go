@@ -9,7 +9,7 @@ import (
 	"github.com/axelfrache/paper/backend/internal/core/service"
 )
 
-func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.AuthService, profiles port.ProfileService, live *service.Live, links port.LinkPreviewer, authConfig AuthHTTPConfig, rateConfig RateLimitConfig, allowedOrigins []string) stdhttp.Handler {
+func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.AuthService, profiles port.ProfileService, live *service.Live, links port.LinkPreviewer, authConfig AuthHTTPConfig, rateConfig RateLimitConfig, allowedOrigins []string, local *LocalAdmin) stdhttp.Handler {
 	handler := NewHandler(notes, images)
 	authHandler := NewAuthHandler(auth, profiles, authConfig)
 	profileHandler := NewProfileHandler(profiles)
@@ -67,6 +67,16 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("POST /api/ai/chat/title", ai(handler.ChatTitle))
 	mux.Handle("GET /api/users/search", requireAuth(auth, stdhttp.HandlerFunc(handler.SearchUsers)))
 	mux.Handle("POST /api/search", requireAuth(auth, stdhttp.HandlerFunc(handler.SearchNotes)))
+	if local != nil {
+		adminHandler := &AdminHandler{admin: local.Admin}
+		mux.Handle("POST /api/setup", rateLimit(authLimiter, clientIP, stdhttp.HandlerFunc(authHandler.Setup(local.Setup))))
+		mux.Handle("GET /api/admin/users", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.ListUsers)))
+		mux.Handle("PATCH /api/admin/users/{id}", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.UpdateUser), true))
+		mux.Handle("POST /api/admin/users/{id}/password", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.ResetPassword), true))
+		mux.Handle("DELETE /api/admin/users/{id}", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.DeleteUser), true))
+		mux.Handle("GET /api/admin/settings", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.Settings)))
+		mux.Handle("PUT /api/admin/settings", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.UpdateSettings), true))
+	}
 	if live != nil {
 		liveHandler := NewLiveHandler(live, auth, allowedOrigins)
 		mux.Handle("GET /api/notes/{id}/live", requireAuth(auth, stdhttp.HandlerFunc(liveHandler.Serve)))
