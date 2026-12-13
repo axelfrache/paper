@@ -15,4 +15,8 @@ cp -R "$root/frontend/dist/." "$assets/"
 mkdir -p "$root/backend/bin"
 
 cd "$root/backend"
-CGO_ENABLED="${CGO_ENABLED:-0}" go build -trimpath -o "${PAPER_OUTPUT:-bin/paper}" ./cmd/api
+# PAPER_VERSION is the release tag (for example v0.4.0); a plain build stays "dev".
+version="${PAPER_VERSION:-dev}"
+CGO_ENABLED="${CGO_ENABLED:-0}" go build -trimpath \
+  -ldflags "-X github.com/axelfrache/paper/backend/internal/buildinfo.Version=${version}" \
+  -o "${PAPER_OUTPUT:-bin/paper}" ./cmd/api

@@ -130,6 +130,8 @@ To build a standalone binary (Node.js and pnpm are needed only at build time, Po
 ./backend/bin/paper
 ```
 
+`./backend/bin/paper --version` prints the version. Release builds take it from the tag (`PAPER_VERSION=v0.4.0 ./scripts/build-standalone.sh`); a plain build reports `dev`.
+
 ### Checks
 
 ```bash
