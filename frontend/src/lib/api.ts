@@ -121,6 +121,18 @@ export function listManagedUsers() {
   return request<ManagedUser[]>("/api/admin/users");
 }
 
+export function createManagedUser(input: {
+  email: string;
+  name: string;
+  password: string;
+  admin: boolean;
+}) {
+  return request<ManagedUser>("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function updateManagedUser(
   id: string,
   change: { admin?: boolean; disabled?: boolean },

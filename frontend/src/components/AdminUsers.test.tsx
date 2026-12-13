@@ -25,6 +25,7 @@ const users: ManagedUser[] = [
 
 const api = vi.hoisted(() => ({
   listManagedUsers: vi.fn(),
+  createManagedUser: vi.fn(),
   getAdminSettings: vi.fn(),
   updateManagedUser: vi.fn(),
   resetManagedUserPassword: vi.fn(),
@@ -51,6 +52,7 @@ beforeEach(() => {
     registrationLocked: false,
   });
   api.updateManagedUser.mockResolvedValue(undefined);
+  api.createManagedUser.mockResolvedValue(users[1]);
   api.resetManagedUserPassword.mockResolvedValue(undefined);
   api.deleteManagedUser.mockResolvedValue(undefined);
 });
@@ -114,7 +116,9 @@ describe("AdminUsers", () => {
     expect(self.textContent).toContain("You");
     expect(() => button(self, "Disable")).toThrow();
     expect(() => button(self, "Delete")).toThrow();
-    expect(() => button(rowOf(host, "bob@example.com"), "Delete")).not.toThrow();
+    expect(() =>
+      button(rowOf(host, "bob@example.com"), "Delete"),
+    ).not.toThrow();
   });
 
   it("promotes a member and reloads the list", async () => {
@@ -180,5 +184,57 @@ describe("AdminUsers", () => {
     const host = await mount();
     await click(host.querySelector(".admin-setting input")!);
     expect(api.setRegistrationEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("creates an account with a generated password and says to share it", async () => {
+    const host = await mount();
+    await click(button(host, "Add a user"));
+    const form = host.querySelector(".admin-new-user")!;
+    const [email, name, password, admin] = [
+      ...form.querySelectorAll<HTMLInputElement>("input"),
+    ];
+    type(email, "  carol@example.com ");
+    type(name, "Carol");
+    await click(button(form, "Generate"));
+    expect(password.value).toHaveLength(16);
+    await click(admin);
+    await act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(api.createManagedUser).toHaveBeenCalledWith({
+      email: "carol@example.com",
+      name: "Carol",
+      password: password.value,
+      admin: true,
+    });
+    expect(host.querySelector(".admin-notice")?.textContent).toContain(
+      "carol@example.com can now sign in",
+    );
+    expect(host.querySelector(".admin-new-user")).toBeNull();
+  });
+
+  it("keeps the form open and shows why an account was refused", async () => {
+    api.createManagedUser.mockRejectedValue(
+      new APIError("An account with this email already exists.", 400),
+    );
+    const host = await mount();
+    await click(button(host, "Add a user"));
+    const form = host.querySelector(".admin-new-user")!;
+    const [email, , password] = [
+      ...form.querySelectorAll<HTMLInputElement>("input"),
+    ];
+    type(email, "bob@example.com");
+    type(password, "provisional-1");
+    await act(async () => {
+      form.dispatchEvent(
+        new Event("submit", { bubbles: true, cancelable: true }),
+      );
+    });
+    expect(host.querySelector("[role=alert]")?.textContent).toContain(
+      "already exists",
+    );
+    expect(host.querySelector(".admin-new-user")).not.toBeNull();
   });
 });

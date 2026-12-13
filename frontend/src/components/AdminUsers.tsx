@@ -1,8 +1,9 @@
-import { ShieldCheck, Trash2, UsersRound, X } from "lucide-react";
+import { ShieldCheck, Trash2, UserPlus, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import {
   APIError,
+  createManagedUser,
   deleteManagedUser,
   getAdminSettings,
   listManagedUsers,
@@ -10,6 +11,7 @@ import {
   setRegistrationEnabled,
   updateManagedUser,
 } from "../lib/api";
+import { randomPassword } from "../lib/randomPassword";
 import type { AdminSettings, ManagedUser } from "../types/auth";
 
 type AdminUsersProps = {
@@ -29,6 +31,14 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const [password, setPassword] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [newUser, setNewUser] = useState({
+    email: "",
+    name: "",
+    password: "",
+    admin: false,
+  });
+  const [created, setCreated] = useState("");
 
   const refresh = useCallback(async () => {
     const [nextUsers, nextSettings] = await Promise.all([
@@ -47,7 +57,7 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
       .finally(() => setLoaded(true));
   }, [refresh]);
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
     setError("");
     try {
@@ -55,11 +65,28 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
       await refresh();
       setPending(null);
       setPassword("");
+      after?.();
     } catch (caught) {
       setError(message(caught, "Something went wrong."));
     } finally {
       setBusy(false);
     }
+  };
+
+  const submitNewUser = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const email = newUser.email.trim();
+    setCreated("");
+    void run(
+      () => createManagedUser({ ...newUser, email }),
+      () => {
+        setCreated(
+          `${email} can now sign in. Send them the password: it is not shown again.`,
+        );
+        setNewUser({ email: "", name: "", password: "", admin: false });
+        setAdding(false);
+      },
+    );
   };
 
   const submitPassword = (event: FormEvent<HTMLFormElement>, id: string) => {
@@ -110,6 +137,92 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
           {error}
         </div>
       ) : null}
+      {created ? <div className="admin-notice">{created}</div> : null}
+      {adding ? (
+        <form className="admin-form admin-new-user" onSubmit={submitNewUser}>
+          <label>
+            <span>Email</span>
+            <input
+              type="email"
+              required
+              autoComplete="off"
+              value={newUser.email}
+              onChange={(event) =>
+                setNewUser({ ...newUser, email: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            <span>Name (optional)</span>
+            <input
+              autoComplete="off"
+              value={newUser.name}
+              onChange={(event) =>
+                setNewUser({ ...newUser, name: event.target.value })
+              }
+            />
+          </label>
+          <div className="admin-form-row">
+            <label>
+              <span>Password</span>
+              <input
+                required
+                minLength={8}
+                autoComplete="off"
+                spellCheck={false}
+                value={newUser.password}
+                onChange={(event) =>
+                  setNewUser({ ...newUser, password: event.target.value })
+                }
+              />
+            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                setNewUser({ ...newUser, password: randomPassword() })
+              }
+            >
+              Generate
+            </button>
+          </div>
+          <label className="admin-check">
+            <input
+              type="checkbox"
+              checked={newUser.admin}
+              onChange={(event) =>
+                setNewUser({ ...newUser, admin: event.target.checked })
+              }
+            />
+            <span>Administrator</span>
+          </label>
+          <div className="admin-form-row">
+            <button type="submit" disabled={busy}>
+              Create account
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setAdding(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="admin-footer admin-add">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setCreated("");
+              setAdding(true);
+            }}
+          >
+            <UserPlus size={13} /> Add a user
+          </button>
+        </div>
+      )}
       <ul className="admin-users">
         {!loaded ? <li className="admin-empty">Loading…</li> : null}
         {users.map((user) => {

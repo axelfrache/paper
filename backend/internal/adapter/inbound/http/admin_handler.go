@@ -27,6 +27,20 @@ func (h *AdminHandler) ListUsers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	writeJSON(w, stdhttp.StatusOK, users)
 }
 
+func (h *AdminHandler) CreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var input domain.NewUserInput
+	if err := decodeJSON(w, r, &input); err != nil {
+		writeError(w, err)
+		return
+	}
+	user, err := h.admin.CreateUser(r.Context(), input)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusCreated, user)
+}
+
 type updateUserDTO struct {
 	Admin    *bool `json:"admin"`
 	Disabled *bool `json:"disabled"`

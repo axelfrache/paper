@@ -65,6 +65,31 @@ func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
 	return users, nil
 }
 
+// CreateUser adds an account whatever the sign-up setting says: it is how an
+// administrator brings people in when self-registration is closed.
+func (s *Admin) CreateUser(ctx context.Context, input domain.NewUserInput) (domain.ManagedUser, error) {
+	if _, err := requireAdmin(ctx); err != nil {
+		return domain.ManagedUser{}, err
+	}
+	user, err := s.credentials.Register(ctx, input.Email, input.Name, input.Password)
+	if err != nil {
+		return domain.ManagedUser{}, err
+	}
+	if input.Admin {
+		if err := s.users.SetRoles(ctx, user.ID, []string{domain.AdminRole}); err != nil {
+			return domain.ManagedUser{}, err
+		}
+	}
+	record, err := s.users.GetByID(ctx, user.ID)
+	if err != nil {
+		return domain.ManagedUser{}, err
+	}
+	return domain.ManagedUser{
+		ID: record.ID, Email: record.Email, Name: record.Name,
+		IsAdmin: isAdminRecord(record), CreatedAt: record.CreatedAt,
+	}, nil
+}
+
 // otherActiveAdmin reports whether an enabled administrator besides id remains.
 func (s *Admin) otherActiveAdmin(ctx context.Context, id string) (bool, error) {
 	records, err := s.users.List(ctx)

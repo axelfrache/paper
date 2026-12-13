@@ -259,3 +259,51 @@ func TestSetupNeedsTheTokenAndHappensOnce(t *testing.T) {
 		t.Fatal("setup is still required")
 	}
 }
+
+func TestAdminCreatesAccountsEvenWhenSignUpIsClosed(t *testing.T) {
+	f := newAdminFixture(AdminConfig{RegistrationDefault: false, RegistrationLocked: true})
+	admin := f.register(t, "admin@example.com")
+	ctx := asUser(admin, true)
+	if f.admin.RegistrationEnabled(ctx) {
+		t.Fatal("the fixture should have sign-up closed")
+	}
+
+	created, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: " New@Example.com ", Name: "New", Password: "provisional-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Email != "new@example.com" || created.IsAdmin || created.Name != "New" {
+		t.Fatalf("unexpected account %#v", created)
+	}
+	service, err := NewCredentialAuth("local", f.local, f.sessions, AuthConfig{Secret: "test-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.LoginWithPassword(context.Background(), "new@example.com", "provisional-1", "/"); err != nil {
+		t.Fatalf("the new account cannot sign in: %v", err)
+	}
+
+	boss, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "boss@example.com", Password: "provisional-2", Admin: true})
+	if err != nil || !boss.IsAdmin {
+		t.Fatalf("the administrator flag was not applied: %#v, %v", boss, err)
+	}
+}
+
+func TestCreateUserRefusesDuplicatesWeakPasswordsAndNonAdmins(t *testing.T) {
+	f := newAdminFixture(AdminConfig{})
+	admin := f.register(t, "admin@example.com")
+	member := f.register(t, "member@example.com")
+	ctx := asUser(admin, true)
+	if _, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "member@example.com", Password: "provisional-1"}); err == nil {
+		t.Fatal("an existing email was accepted")
+	}
+	if _, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "weak@example.com", Password: "short"}); err == nil {
+		t.Fatal("a weak password was accepted")
+	}
+	if _, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "not-an-email", Password: "provisional-1"}); err == nil {
+		t.Fatal("an invalid email was accepted")
+	}
+	if _, err := f.admin.CreateUser(asUser(member, false), domain.NewUserInput{Email: "x@example.com", Password: "provisional-1"}); err == nil {
+		t.Fatal("a member created an account")
+	}
+}

@@ -71,6 +71,7 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 		adminHandler := &AdminHandler{admin: local.Admin}
 		mux.Handle("POST /api/setup", rateLimit(authLimiter, clientIP, stdhttp.HandlerFunc(authHandler.Setup(local.Setup))))
 		mux.Handle("GET /api/admin/users", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.ListUsers)))
+		mux.Handle("POST /api/admin/users", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.CreateUser), true))
 		mux.Handle("PATCH /api/admin/users/{id}", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.UpdateUser), true))
 		mux.Handle("POST /api/admin/users/{id}/password", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.ResetPassword), true))
 		mux.Handle("DELETE /api/admin/users/{id}", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.DeleteUser), true))
