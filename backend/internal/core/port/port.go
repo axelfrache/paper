@@ -144,6 +144,7 @@ type UserRepository interface {
 	SetRoles(ctx context.Context, id string, roles []string) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
 	SetClaimAdmin(ctx context.Context, id string, admin bool) error
+	SetMustChangePassword(ctx context.Context, id string, must bool) error
 	SetPasswordHash(ctx context.Context, id, hash string) error
 }
 
@@ -159,7 +160,8 @@ type AdminService interface {
 	CreateUser(ctx context.Context, input domain.NewUserInput) (domain.ManagedUser, error)
 	SetAdmin(ctx context.Context, id string, admin bool) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
-	ResetPassword(ctx context.Context, id, password string) error
+	// ResetPassword sets a new password; mustChange makes the person choose their own at next sign-in.
+	ResetPassword(ctx context.Context, id, password string, mustChange bool) error
 	DeleteUser(ctx context.Context, id string) error
 	Settings(ctx context.Context) (domain.AdminSettings, error)
 	SetRegistration(ctx context.Context, enabled bool) (domain.AdminSettings, error)

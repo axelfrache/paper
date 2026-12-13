@@ -272,6 +272,7 @@ describe("Administration, users", () => {
     expect(api.resetManagedUserPassword).toHaveBeenCalledWith(
       "c",
       "a-new-password",
+      true,
     );
   });
 
@@ -304,6 +305,7 @@ describe("Administration, users", () => {
       name: "Carol",
       password: password.value,
       admin: true,
+      mustChangePassword: true,
     });
     expect(host.querySelector(".ac-notice")?.textContent).toContain(
       "carol@example.com can now sign in",

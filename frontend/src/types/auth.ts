@@ -16,6 +16,8 @@ export type AuthUser = {
   isAdmin: boolean;
   /** False for an account that only signs in through a provider. */
   hasPassword?: boolean;
+  /** An administrator chose the password: only choosing a new one is allowed. */
+  mustChangePassword?: boolean;
   avatarUrl: string | null;
 };
 
@@ -30,6 +32,8 @@ export type ManagedUser = {
   adminFromProvider?: boolean;
   /** False for an account that only signs in through a provider. */
   hasPassword?: boolean;
+  /** Still has the password an administrator chose. */
+  mustChangePassword?: boolean;
   /** Names of the providers this account is linked to. */
   providers?: string[];
   disabled: boolean;
