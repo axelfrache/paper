@@ -70,6 +70,43 @@ func asUser(user domain.User, admin bool) context.Context {
 	return domain.ContextWithUser(context.Background(), user)
 }
 
+type directoryStub map[string][]string
+
+func (d directoryStub) LinkedProviders(context.Context) (map[string][]string, error) {
+	return d, nil
+}
+
+func TestUserListShowsHowEachAccountSignsIn(t *testing.T) {
+	f := newAdminFixture(AdminConfig{})
+	admin := f.register(t, "admin@example.com")
+	member := f.register(t, "member@example.com")
+	if err := f.admin.SetAdmin(asUser(admin, true), admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.users.Create(context.Background(), domain.UserRecord{ID: "sso-only", Email: "sso@example.com", Name: "SSO"}); err != nil {
+		t.Fatal(err)
+	}
+	f.admin.SetDirectory(directoryStub{member.ID: {"Keycloak"}, "sso-only": {"Keycloak", "Google"}})
+
+	listed, err := f.admin.ListUsers(asUser(admin, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byEmail := map[string]domain.ManagedUser{}
+	for _, user := range listed {
+		byEmail[user.Email] = user
+	}
+	if got := byEmail["admin@example.com"]; !got.HasPassword || len(got.Providers) != 0 || got.Providers == nil {
+		t.Fatalf("a password-only account is described wrongly: %#v", got)
+	}
+	if got := byEmail["member@example.com"]; !got.HasPassword || len(got.Providers) != 1 || got.Providers[0] != "Keycloak" {
+		t.Fatalf("a linked account is described wrongly: %#v", got)
+	}
+	if got := byEmail["sso@example.com"]; got.HasPassword || len(got.Providers) != 2 {
+		t.Fatalf("a provider-only account is described wrongly: %#v", got)
+	}
+}
+
 func TestAdminEndpointsRequireAnAdministrator(t *testing.T) {
 	f := newAdminFixture(AdminConfig{})
 	member := f.register(t, "member@example.com")

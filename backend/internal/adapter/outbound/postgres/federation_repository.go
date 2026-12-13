@@ -124,6 +124,27 @@ func (r *FederationRepository) Find(ctx context.Context, providerID, subject str
 	return userID, err == nil, err
 }
 
+func (r *FederationRepository) LinkedProviders(ctx context.Context) (map[string][]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		select i.user_id, p.name
+		from user_identities i join auth_providers p on p.id = i.provider_id
+		order by p.name
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	linked := map[string][]string{}
+	for rows.Next() {
+		var userID, name string
+		if err := rows.Scan(&userID, &name); err != nil {
+			return nil, err
+		}
+		linked[userID] = append(linked[userID], name)
+	}
+	return linked, rows.Err()
+}
+
 func (r *FederationRepository) Link(ctx context.Context, providerID, subject, userID string) error {
 	_, err := r.pool.Exec(ctx, `
 		insert into user_identities (provider_id, subject, user_id) values ($1, $2, $3)

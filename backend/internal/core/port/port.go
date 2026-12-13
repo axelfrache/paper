@@ -267,6 +267,12 @@ type IdentityRepository interface {
 	Link(ctx context.Context, providerID, subject, userID string) error
 }
 
+// IdentityDirectory tells which providers each account is linked to.
+type IdentityDirectory interface {
+	// LinkedProviders maps a user id to the names of the providers linked to it.
+	LinkedProviders(ctx context.Context) (map[string][]string, error)
+}
+
 // OIDCClient talks to one identity provider.
 type OIDCClient interface {
 	AuthorizationURL(state, nonce, codeChallenge string) string

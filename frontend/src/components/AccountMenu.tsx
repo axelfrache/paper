@@ -1,15 +1,13 @@
 import { useBackLayer } from "../lib/useBackLayer";
-import { AdminProviders } from "./AdminProviders";
-import { AdminUsers } from "./AdminUsers";
+import { AdminConsole } from "./AdminConsole";
 import { InstallPaper } from "./InstallPaper";
 import {
-  KeyRound,
   LogOut,
   Pencil,
+  Settings2,
   ShieldCheck,
   Trash2,
   UserRound,
-  UsersRound,
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -40,9 +38,7 @@ export function AccountMenu({
   const [account, setAccount] = useState<AuthUser>(user);
   const [nameDraft, setNameDraft] = useState(user.name);
   const [busy, setBusy] = useState(false);
-  const [adminPanel, setAdminPanel] = useState<"users" | "providers" | null>(
-    null,
-  );
+  const [administering, setAdministering] = useState(false);
   useBackLayer(open, () => {
     if (busy) return false;
     dialogRef.current?.close();
@@ -214,20 +210,10 @@ export function AccountMenu({
                 className="account-manage-users"
                 onClick={() => {
                   dialogRef.current?.close();
-                  setAdminPanel("users");
+                  setAdministering(true);
                 }}
               >
-                <UsersRound size={14} /> Manage users
-              </button>
-              <button
-                type="button"
-                className="account-manage-users"
-                onClick={() => {
-                  dialogRef.current?.close();
-                  setAdminPanel("providers");
-                }}
-              >
-                <KeyRound size={14} /> Sign-in providers
+                <Settings2 size={14} /> Administration
               </button>
             </div>
           ) : null}
@@ -310,14 +296,11 @@ export function AccountMenu({
           </button>
         </footer>
       </dialog>
-      {adminPanel === "users" ? (
-        <AdminUsers
-          currentUserId={account.id}
-          onClose={() => setAdminPanel(null)}
+      {administering ? (
+        <AdminConsole
+          account={account}
+          onClose={() => setAdministering(false)}
         />
-      ) : null}
-      {adminPanel === "providers" ? (
-        <AdminProviders onClose={() => setAdminPanel(null)} />
       ) : null}
     </>
   );
