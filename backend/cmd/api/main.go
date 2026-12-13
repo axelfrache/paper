@@ -130,6 +130,9 @@ func main() {
 	case "filesystem":
 		imageStorage, err = filesystemadapter.New(cfg.FilesystemStoragePath)
 	case "s3":
+		if cfg.S3AccessKey == "" || cfg.S3SecretKey == "" {
+			log.Fatal("S3_ACCESS_KEY and S3_SECRET_KEY are required when STORAGE_PROVIDER=s3")
+		}
 		imageStorage, err = s3adapter.New(startupCtx, s3adapter.Config{
 			Endpoint:  cfg.S3Endpoint,
 			Region:    cfg.S3Region,

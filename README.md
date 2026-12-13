@@ -76,7 +76,7 @@ Conversations stay in memory until reload and responses do not stream.
 
 ### S3 image storage
 
-To try the bundled Garage service, which provisions its own bucket and access key:
+To try the bundled Garage service, which provisions its own bucket and access key, first put your own credentials in `.env` (the commands are in `.env.example`), then:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.s3.yml up --build
