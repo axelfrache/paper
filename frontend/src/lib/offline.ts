@@ -2,6 +2,7 @@ import DiffMatchPatch from "diff-match-patch";
 import { APIError } from "./api";
 import { localDelete, localGet, localSet } from "./localStore";
 import type { Folder, Note, NoteDraft } from "../types/note";
+import { randomId } from "./randomId";
 
 /** A draft waiting to reach the server, with the version it was edited from. */
 export type OutboxEntry = {
@@ -176,8 +177,9 @@ export function mergeDrafts(
     (tag) => !removed.includes(tag),
   );
   // A favorite flag is low stakes: the local choice wins when both changed it.
-  const favorite = pick(base.favorite, mine.favorite, theirs.favorite, Object.is)
-    ?.value ?? mine.favorite;
+  const favorite =
+    pick(base.favorite, mine.favorite, theirs.favorite, Object.is)?.value ??
+    mine.favorite;
   return { title: title.value, content, tags, favorite };
 }
 
@@ -215,7 +217,7 @@ export function reconcile(serverNotes: Note[], outbox: Outbox): Reconciliation {
 }
 
 /** Client-generated note id: lets a retried creation return the same note. */
-export const newNoteId = () => crypto.randomUUID();
+export const newNoteId = () => randomId();
 
 export const conflictTitle = (title: string) =>
   `${title.trim() || "Untitled"} (conflict copy)`;
