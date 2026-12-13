@@ -13,6 +13,8 @@ type User struct {
 	Roles     []string
 	// HasPassword is false for an account that only signs in through a provider.
 	HasPassword bool
+	// MustChangePassword: until the person chooses a new password, only that is allowed.
+	MustChangePassword bool
 }
 
 // AdminRole is the role that grants access to instance administration.
@@ -45,8 +47,10 @@ type UserRecord struct {
 	Disabled     bool
 	// ClaimAdmin is set at sign-in when the identity provider grants the admin role.
 	ClaimAdmin bool
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// MustChangePassword makes the person choose a new password before anything else.
+	MustChangePassword bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // EffectiveRoles adds the admin role granted by the identity provider to the ones stored.
@@ -73,6 +77,8 @@ type ManagedUser struct {
 	AdminFromProvider bool `json:"adminFromProvider"`
 	// HasPassword is false for an account that only signs in through a provider.
 	HasPassword bool `json:"hasPassword"`
+	// MustChangePassword means the account still has the password an administrator chose.
+	MustChangePassword bool `json:"mustChangePassword"`
 	// Providers are the names of the providers this account is linked to.
 	Providers []string  `json:"providers"`
 	Disabled  bool      `json:"disabled"`
@@ -85,6 +91,8 @@ type NewUserInput struct {
 	Name     string `json:"name"`
 	Password string `json:"password"`
 	Admin    bool   `json:"admin"`
+	// MustChangePassword asks the person to choose their own password at first sign-in.
+	MustChangePassword bool `json:"mustChangePassword"`
 }
 
 // AdminSettings are the instance settings an administrator can change.

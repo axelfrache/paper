@@ -64,7 +64,7 @@ func TestEveryAdministrationActionIsLogged(t *testing.T) {
 		func() error { return f.admin.SetAdmin(ctx, created.ID, false) },
 		func() error { return f.admin.SetDisabled(ctx, created.ID, true) },
 		func() error { return f.admin.SetDisabled(ctx, created.ID, false) },
-		func() error { return f.admin.ResetPassword(ctx, created.ID, "another-pass-1") },
+		func() error { return f.admin.ResetPassword(ctx, created.ID, "another-pass-1", false) },
 		func() error { _, err := f.admin.SetRegistration(ctx, false); return err },
 		func() error { return f.admin.DeleteUser(ctx, created.ID) },
 	}

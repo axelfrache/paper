@@ -90,7 +90,7 @@ func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
 		users = append(users, domain.ManagedUser{
 			ID: record.ID, Email: record.Email, Name: record.Name,
 			IsAdmin: isAdminRecord(record), AdminFromProvider: record.ClaimAdmin, Disabled: record.Disabled, CreatedAt: record.CreatedAt,
-			HasPassword: record.PasswordHash != "", Providers: providers,
+			HasPassword: record.PasswordHash != "", MustChangePassword: record.MustChangePassword, Providers: providers,
 		})
 	}
 	return users, nil
@@ -112,6 +112,11 @@ func (s *Admin) CreateUser(ctx context.Context, input domain.NewUserInput) (doma
 			return domain.ManagedUser{}, err
 		}
 	}
+	if input.MustChangePassword {
+		if err := s.users.SetMustChangePassword(ctx, user.ID, true); err != nil {
+			return domain.ManagedUser{}, err
+		}
+	}
 	record, err := s.users.GetByID(ctx, user.ID)
 	if err != nil {
 		return domain.ManagedUser{}, err
@@ -123,7 +128,8 @@ func (s *Admin) CreateUser(ctx context.Context, input domain.NewUserInput) (doma
 	s.audit.Record(ctx, actor, "user.create", record.ID, record.Email, detail)
 	return domain.ManagedUser{
 		ID: record.ID, Email: record.Email, Name: record.Name,
-		IsAdmin: isAdminRecord(record), CreatedAt: record.CreatedAt,
+		IsAdmin: isAdminRecord(record), MustChangePassword: record.MustChangePassword, CreatedAt: record.CreatedAt,
+		HasPassword: record.PasswordHash != "", Providers: []string{},
 	}, nil
 }
 
@@ -215,7 +221,7 @@ func (s *Admin) SetDisabled(ctx context.Context, id string, disabled bool) error
 	return nil
 }
 
-func (s *Admin) ResetPassword(ctx context.Context, id, password string) error {
+func (s *Admin) ResetPassword(ctx context.Context, id, password string, mustChange bool) error {
 	actor, err := requireAdmin(ctx)
 	if err != nil {
 		return err
@@ -223,11 +229,18 @@ func (s *Admin) ResetPassword(ctx context.Context, id, password string) error {
 	if err := s.credentials.SetPassword(ctx, id, password); err != nil {
 		return err
 	}
+	if err := s.users.SetMustChangePassword(ctx, id, mustChange); err != nil {
+		return err
+	}
 	target := id
 	if record, err := s.users.GetByID(ctx, id); err == nil {
 		target = record.Email
 	}
-	s.audit.Record(ctx, actor, "user.password.reset", id, target, "")
+	detail := ""
+	if mustChange {
+		detail = "temporary"
+	}
+	s.audit.Record(ctx, actor, "user.password.reset", id, target, detail)
 	// Whoever knew the old password is signed out everywhere.
 	return s.sessions.DeleteByUser(ctx, id)
 }
