@@ -1,0 +1,61 @@
+name: "🚀 New feature proposal"
+description: Propose a new feature to be added to Paper
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for your interest in the project and taking the time to fill out this feature request!
+  - type: textarea
+    id: feature-description
+    attributes:
+      label: Description
+      description: "Clear and concise description of the problem. Please make the reason and use cases as detailed as possible. If you intend to submit a PR for this issue, tell us in the description. Thanks!"
+      placeholder: As a Paper user I want [goal / wish] so that [benefit].
+    validations:
+      required: true
+  - type: textarea
+    id: suggested-solution
+    attributes:
+      label: Suggested solution
+      description: "How you imagine it working. Screenshots or sketches help for UI changes."
+    validations:
+      required: true
+  - type: textarea
+    id: alternative
+    attributes:
+      label: Alternative
+      description: Clear and concise description of any alternative solutions or features you've considered.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Editor
+        - Diagrams
+        - Folders and organisation
+        - Sharing and collaboration
+        - Offline and sync
+        - AI assistant
+        - Authentication and admin
+        - Storage
+        - Deployment
+        - Other
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Any other context or screenshots about the feature request here.
+  - type: checkboxes
+    id: checkboxes
+    attributes:
+      label: Validations
+      description: Before submitting the issue, please make sure you do the following
+      options:
+        - label: Read the [Contributing Guidelines](https://github.com/axelfrache/paper/blob/main/CONTRIBUTING.md).
+          required: true
+        - label: Read the [README](https://github.com/axelfrache/paper#readme).
+          required: true
+        - label: Check that there isn't [already an issue](https://github.com/axelfrache/paper/issues) that requests the same feature to avoid creating a duplicate.
+          required: true
