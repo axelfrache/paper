@@ -38,7 +38,7 @@ Compose runs Paper and PostgreSQL, with persistent volumes for notes and uploade
 | **Organization** | Folders, tags, and search. |
 | **Diagrams** | Flat and isometric diagrams drawn directly in a note, or generated from a description with AI. |
 | **Ask Paper** | Ask about a note, selected text, or your whole library: summarize, extract tasks, or rewrite while preserving diagrams. Applying a response is explicit, supports undo, and checks for conflicting edits. |
-| **PWA** | Installable. Only the app shell is cached: notes, images, and API responses are not available offline. |
+| **Offline** | Installable as a PWA. Notes stay readable and editable without a connection, and changes are reconciled when it returns (see [Offline use](#offline-use)). |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="frontend/public/landing/hero-dark.gif">
@@ -81,6 +81,14 @@ docker compose -f docker-compose.yml -f docker-compose.s3.yml up --build
 ```
 
 For another S3-compatible service, set `STORAGE_PROVIDER=s3` and configure `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, and `S3_REGION`. Switching providers does not migrate existing images.
+
+## Offline use
+
+The app shell, your notes and folders are kept in the browser (IndexedDB) and cleared on sign-out. Without a connection you can open, edit, create, move and delete notes. Unsent changes are marked "Not synced" and sent on their own once the server is reachable, retrying every 15 seconds.
+
+If a note was also changed elsewhere in the meantime, Paper merges the two versions when they touched different parts: text by patches, tags by additions and removals. When both sides changed the same passage or the title, your version is saved as a separate "(conflict copy)" note, so nothing is overwritten.
+
+Not available offline: images, AI, sharing, and restoring a note you deleted that the server already knew.
 
 ## How it works
 

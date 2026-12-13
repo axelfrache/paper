@@ -1961,6 +1961,15 @@ span.account-avatar-lg {
   font-variant-numeric: tabular-nums;
 }
 
+.note-card-meta > .note-card-unsynced {
+  border-radius: 4px;
+  background: var(--tag);
+  color: var(--warning, #b7791f);
+  padding: 1.5px 5px;
+  font-size: 10px;
+  font-weight: 600;
+}
+
 .note-card-meta div {
   display: flex;
   min-width: 0;

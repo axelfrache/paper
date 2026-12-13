@@ -18,6 +18,8 @@ type NoteDirection = "previous" | "next";
 
 type NotesColumnProps = {
   currentUserId?: string;
+  /** Notes whose changes have not reached the server: marked in the list. */
+  unsyncedIds?: ReadonlySet<string>;
   onShareNote?: (note: Note) => void;
   folders?: Folder[];
   showFolders?: boolean;
@@ -51,7 +53,7 @@ type NotesColumnProps = {
 };
 
 export function NotesColumn({
-  currentUserId, onShareNote,
+  currentUserId, unsyncedIds, onShareNote,
   folders = [], showFolders = false, onMoveNotes, onSearchAll, onSelectionChange, onDeleteSelected,
   title,
   notes,
@@ -234,6 +236,7 @@ export function NotesColumn({
             {showFolders && note.folderId ? <div className="note-card-folder"><span className="folder-dot" style={{ background: folderColors[folders.find((folder) => folder.id === note.folderId)?.color ?? "slate"] }} />{folders.find((folder) => folder.id === note.folderId)?.name}</div> : null}
             <div className="note-card-meta">
               <span>{formatRelative(note.updatedAt)}</span>
+              {unsyncedIds?.has(note.id) ? <span className="note-card-unsynced" title="Changes not saved on the server yet">Not synced</span> : null}
               <div>
                 {note.tags.slice(0, 2).map((tag) => (
                   <em key={tag}>#{tag}</em>
