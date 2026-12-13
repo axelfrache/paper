@@ -104,6 +104,7 @@ type AuthService interface {
 	RegisterWithPassword(ctx context.Context, email, name, password, returnTo string) (domain.LoginResult, error)
 	// StartSession signs in a user already authenticated by other means, such as first-run setup.
 	StartSession(ctx context.Context, user domain.User, returnTo string) (domain.LoginResult, error)
+	BeginFederatedLogin(ctx context.Context, providerID, returnTo string) (domain.LoginStart, error)
 	HoldSession(ctx context.Context, sessionToken string, write bool) (func(), error)
 	Authenticate(ctx context.Context, sessionToken string) (domain.User, error)
 	Logout(ctx context.Context, sessionToken string) (string, error)
@@ -138,6 +139,7 @@ type UserRepository interface {
 	Count(ctx context.Context) (int, error)
 	SetRoles(ctx context.Context, id string, roles []string) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
+	SetClaimAdmin(ctx context.Context, id string, admin bool) error
 	SetPasswordHash(ctx context.Context, id, hash string) error
 }
 
@@ -247,4 +249,49 @@ type ConversationalAssistant interface {
 
 type AINoteSearch interface {
 	SearchAI(context.Context, string, string, int) ([]domain.Note, error)
+}
+
+// ProviderRepository stores the OIDC providers added from the admin screen.
+// The client secret travels sealed: the service seals and opens it.
+type ProviderRepository interface {
+	List(ctx context.Context) ([]domain.AuthProvider, error)
+	Get(ctx context.Context, id string) (domain.AuthProvider, error)
+	Save(ctx context.Context, provider domain.AuthProvider) error
+	Delete(ctx context.Context, id string) error
+}
+
+// IdentityRepository links a provider's subject to a Paper account.
+type IdentityRepository interface {
+	Find(ctx context.Context, providerID, subject string) (userID string, found bool, err error)
+	Link(ctx context.Context, providerID, subject, userID string) error
+}
+
+// OIDCClient talks to one identity provider.
+type OIDCClient interface {
+	AuthorizationURL(state, nonce, codeChallenge string) string
+	Exchange(ctx context.Context, code, verifier, nonce string) (domain.ProviderIdentity, error)
+}
+
+// OIDCConnector discovers a provider and returns a client for it.
+type OIDCConnector interface {
+	Connect(ctx context.Context, provider domain.AuthProvider, redirectURL string) (OIDCClient, error)
+	// Check only discovers the issuer, to tell an admin whether the URL is right.
+	Check(ctx context.Context, issuerURL string) (domain.ProviderCheck, error)
+}
+
+// ProviderAdminService manages the OIDC providers of a local instance.
+type ProviderAdminService interface {
+	RedirectURL() string
+	List(ctx context.Context) ([]domain.AuthProviderView, error)
+	Create(ctx context.Context, input domain.AuthProviderInput) (domain.AuthProviderView, error)
+	Update(ctx context.Context, id string, input domain.AuthProviderInput) (domain.AuthProviderView, error)
+	Delete(ctx context.Context, id string) error
+	Check(ctx context.Context, issuerURL string) (domain.ProviderCheck, error)
+}
+
+// Federation signs people in through the providers an administrator configured.
+type Federation interface {
+	Providers(ctx context.Context) ([]domain.LoginProvider, error)
+	Begin(ctx context.Context, providerID, state, nonce, codeChallenge string) (string, error)
+	Complete(ctx context.Context, providerID, code, verifier, nonce string) (domain.User, error)
 }

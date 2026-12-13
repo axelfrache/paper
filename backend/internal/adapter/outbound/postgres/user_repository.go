@@ -35,7 +35,7 @@ func (r *UserRepository) Close() {
 	r.pool.Close()
 }
 
-const userColumns = `id, email, display_name, roles, password_hash, disabled, created_at, updated_at`
+const userColumns = `id, email, display_name, roles, password_hash, disabled, claim_admin, created_at, updated_at`
 
 func (r *UserRepository) Create(ctx context.Context, record domain.UserRecord) error {
 	roles, err := json.Marshal(record.Roles)
@@ -81,7 +81,7 @@ func (r *UserRepository) CreateFirst(ctx context.Context, record domain.UserReco
 func scanUser(row pgx.Row) (domain.UserRecord, error) {
 	var record domain.UserRecord
 	var roles []byte
-	err := row.Scan(&record.ID, &record.Email, &record.Name, &roles, &record.PasswordHash, &record.Disabled, &record.CreatedAt, &record.UpdatedAt)
+	err := row.Scan(&record.ID, &record.Email, &record.Name, &roles, &record.PasswordHash, &record.Disabled, &record.ClaimAdmin, &record.CreatedAt, &record.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.UserRecord{}, domain.NewNotFoundError("User was not found.")
 	}
@@ -137,6 +137,10 @@ func (r *UserRepository) SetDisabled(ctx context.Context, id string, disabled bo
 	return r.update(ctx, `update users set disabled = $2, updated_at = now() where id = $1`, id, disabled)
 }
 
+func (r *UserRepository) SetClaimAdmin(ctx context.Context, id string, admin bool) error {
+	return r.update(ctx, `update users set claim_admin = $2 where id = $1`, id, admin)
+}
+
 func (r *UserRepository) SetPasswordHash(ctx context.Context, id, hash string) error {
 	return r.update(ctx, `update users set password_hash = $2, updated_at = now() where id = $1`, id, hash)
 }
@@ -168,7 +172,8 @@ func (r *UserRepository) migrate(ctx context.Context) error {
 			created_at timestamptz not null,
 			updated_at timestamptz not null
 		)
-	`, `alter table users add column if not exists disabled boolean not null default false`}
+	`, `alter table users add column if not exists disabled boolean not null default false`,
+		`alter table users add column if not exists claim_admin boolean not null default false`}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			return err

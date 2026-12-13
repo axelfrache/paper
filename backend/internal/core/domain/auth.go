@@ -39,18 +39,36 @@ type UserRecord struct {
 	Roles        []string
 	PasswordHash string
 	Disabled     bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// ClaimAdmin is set at sign-in when the identity provider grants the admin role.
+	ClaimAdmin bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// EffectiveRoles adds the admin role granted by the identity provider to the ones stored.
+func (r UserRecord) EffectiveRoles() []string {
+	roles := append([]string{}, r.Roles...)
+	if r.ClaimAdmin && !(User{Roles: roles}).IsAdmin() {
+		roles = append(roles, AdminRole)
+	}
+	return roles
+}
+
+// IsAdmin reports whether the account is an administrator, however it was granted.
+func (r UserRecord) IsAdmin() bool {
+	return User{Roles: r.EffectiveRoles()}.IsAdmin()
 }
 
 // ManagedUser is a local account as an administrator sees it.
 type ManagedUser struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Name      string    `json:"name"`
-	IsAdmin   bool      `json:"isAdmin"`
-	Disabled  bool      `json:"disabled"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID      string `json:"id"`
+	Email   string `json:"email"`
+	Name    string `json:"name"`
+	IsAdmin bool   `json:"isAdmin"`
+	// AdminFromProvider means the identity provider grants the role: it cannot be removed here.
+	AdminFromProvider bool      `json:"adminFromProvider"`
+	Disabled          bool      `json:"disabled"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 // AdminSettings are the instance settings an administrator can change.
@@ -94,6 +112,8 @@ type AuthConfig struct {
 	RegistrationEnabled bool
 	// SetupRequired is true while a local instance has no account yet.
 	SetupRequired bool
+	// Providers are the enabled external sign-in options.
+	Providers []LoginProvider
 }
 
 type userContextKey struct{}

@@ -44,7 +44,7 @@ func requireAdmin(ctx context.Context) (domain.User, error) {
 }
 
 func isAdminRecord(record domain.UserRecord) bool {
-	return domain.User{Roles: record.Roles}.IsAdmin()
+	return record.IsAdmin()
 }
 
 func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
@@ -59,7 +59,7 @@ func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
 	for _, record := range records {
 		users = append(users, domain.ManagedUser{
 			ID: record.ID, Email: record.Email, Name: record.Name,
-			IsAdmin: isAdminRecord(record), Disabled: record.Disabled, CreatedAt: record.CreatedAt,
+			IsAdmin: isAdminRecord(record), AdminFromProvider: record.ClaimAdmin, Disabled: record.Disabled, CreatedAt: record.CreatedAt,
 		})
 	}
 	return users, nil
@@ -87,8 +87,11 @@ func (s *Admin) SetAdmin(ctx context.Context, id string, admin bool) error {
 	if err != nil {
 		return err
 	}
-	if isAdminRecord(record) == admin {
+	if admin == isAdminRecord(record) {
 		return nil
+	}
+	if !admin && record.ClaimAdmin {
+		return domain.NewInvalidError("This administrator comes from the sign-in provider. Change their role there.")
 	}
 	roles := make([]string, 0, len(record.Roles)+1)
 	for _, role := range record.Roles {

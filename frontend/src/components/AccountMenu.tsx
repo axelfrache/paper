@@ -1,7 +1,9 @@
 import { useBackLayer } from "../lib/useBackLayer";
+import { AdminProviders } from "./AdminProviders";
 import { AdminUsers } from "./AdminUsers";
 import { InstallPaper } from "./InstallPaper";
 import {
+  KeyRound,
   LogOut,
   Pencil,
   ShieldCheck,
@@ -38,7 +40,9 @@ export function AccountMenu({
   const [account, setAccount] = useState<AuthUser>(user);
   const [nameDraft, setNameDraft] = useState(user.name);
   const [busy, setBusy] = useState(false);
-  const [managingUsers, setManagingUsers] = useState(false);
+  const [adminPanel, setAdminPanel] = useState<"users" | "providers" | null>(
+    null,
+  );
   useBackLayer(open, () => {
     if (busy) return false;
     dialogRef.current?.close();
@@ -204,16 +208,28 @@ export function AccountMenu({
             </em>
           ) : null}
           {account.isAdmin && provider === "local" ? (
-            <button
-              type="button"
-              className="account-manage-users"
-              onClick={() => {
-                dialogRef.current?.close();
-                setManagingUsers(true);
-              }}
-            >
-              <UsersRound size={14} /> Manage users
-            </button>
+            <div className="account-admin-links">
+              <button
+                type="button"
+                className="account-manage-users"
+                onClick={() => {
+                  dialogRef.current?.close();
+                  setAdminPanel("users");
+                }}
+              >
+                <UsersRound size={14} /> Manage users
+              </button>
+              <button
+                type="button"
+                className="account-manage-users"
+                onClick={() => {
+                  dialogRef.current?.close();
+                  setAdminPanel("providers");
+                }}
+              >
+                <KeyRound size={14} /> Sign-in providers
+              </button>
+            </div>
           ) : null}
           {error ? <div className="account-error">{error}</div> : null}
         </section>
@@ -294,11 +310,14 @@ export function AccountMenu({
           </button>
         </footer>
       </dialog>
-      {managingUsers ? (
+      {adminPanel === "users" ? (
         <AdminUsers
           currentUserId={account.id}
-          onClose={() => setManagingUsers(false)}
+          onClose={() => setAdminPanel(null)}
         />
+      ) : null}
+      {adminPanel === "providers" ? (
+        <AdminProviders onClose={() => setAdminPanel(null)} />
       ) : null}
     </>
   );

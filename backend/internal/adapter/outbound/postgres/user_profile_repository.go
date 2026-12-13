@@ -88,6 +88,15 @@ func (r *UserProfileRepository) DeleteAccount(ctx context.Context, userID, sessi
 	if _, err := tx.Exec(ctx, `set local lock_timeout = '5s'`); err != nil {
 		return nil, err
 	}
+	var hasIdentities bool
+	if err := tx.QueryRow(ctx, `select to_regclass('user_identities') is not null`).Scan(&hasIdentities); err != nil {
+		return nil, err
+	}
+	if hasIdentities {
+		if _, err := tx.Exec(ctx, `delete from user_identities where user_id=$1`, userID); err != nil {
+			return nil, err
+		}
+	}
 	var hasUsers bool
 	if err := tx.QueryRow(ctx, `select to_regclass('users') is not null`).Scan(&hasUsers); err != nil {
 		return nil, err

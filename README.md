@@ -64,7 +64,7 @@ See [.env.example](.env.example) for all settings. Docker Compose reads `.env`: 
 > [!WARNING]
 > The default `dev` authentication provides a single local user without login. For a public deployment, use `local` or `oidc`, set a strong `AUTH_SESSION_SECRET`, configure `AUTH_PUBLIC_URL`, and enable `AUTH_COOKIE_SECURE` over HTTPS. OIDC also requires the identity-provider settings listed in `.env.example`.
 
-With `AUTH_PROVIDER=local`, a fresh instance asks for its first administrator: open Paper and use the setup token printed in the server log. Administrators then manage accounts from **Account → Manage users** (promote, disable, reset a password, delete, open or close sign-ups). If every administrator is locked out, `paper admin recover <email>` makes an account an enabled administrator again with a new password.
+With `AUTH_PROVIDER=local`, a fresh instance asks for its first administrator: open Paper and use the setup token printed in the server log. Administrators then manage accounts from **Account → Manage users** (promote, disable, reset a password, delete, open or close sign-ups). Administrators can also add OpenID Connect providers (Keycloak, Authentik, Google…) from **Account → Sign-in providers**: set the issuer URL, client ID and secret, register the redirect URI the form shows, and optionally map a role claim to the administrator role. People then get a "Continue with…" button on the sign-in screen. Client secrets are encrypted with a key derived from `AUTH_SESSION_SECRET`, so changing that secret means entering them again. If every administrator is locked out, `paper admin recover <email>` makes an account an enabled administrator again with a new password.
 
 ### AI
 

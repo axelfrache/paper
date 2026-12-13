@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeft, Check, Copy, KeyRound, Moon, Sun } from "lucide-react";
 import { APIError, loginWithPassword, registerWithPassword } from "../lib/api";
-import type { AuthConfig } from "../types/auth";
+import type { AuthConfig, LoginProvider } from "../types/auth";
 
 type LoginPageProps = {
   config: AuthConfig;
   theme: "light" | "dark";
   error: boolean;
+  /** Why the sign-in was refused, when the server says it is safe to show. */
+  errorMessage?: string;
   onToggleTheme: () => void;
 };
 
@@ -76,6 +78,7 @@ export function LoginPage({
   config,
   theme,
   error,
+  errorMessage,
   onToggleTheme,
 }: LoginPageProps) {
   const isLocal = config.provider === "local";
@@ -96,7 +99,10 @@ export function LoginPage({
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </header>
         <main className="login-main">
-          <LocalLogin registrationEnabled={config.registrationEnabled} />
+          <LocalLogin
+            registrationEnabled={config.registrationEnabled}
+            providers={config.providers ?? []}
+          />
         </main>
       </div>
     );
@@ -136,7 +142,8 @@ export function LoginPage({
           </p>
           {error ? (
             <div className="login-error" role="alert">
-              Authentication could not be completed. Try again.
+              {errorMessage ||
+                "Authentication could not be completed. Try again."}
             </div>
           ) : null}
           <div className="landing-actions">
@@ -386,7 +393,13 @@ function InstallSnippets() {
   );
 }
 
-function LocalLogin({ registrationEnabled }: { registrationEnabled: boolean }) {
+function LocalLogin({
+  registrationEnabled,
+  providers,
+}: {
+  registrationEnabled: boolean;
+  providers: LoginProvider[];
+}) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -484,6 +497,21 @@ function LocalLogin({ registrationEnabled }: { registrationEnabled: boolean }) {
               : "Sign in"}
         </button>
       </form>
+
+      {providers.length > 0 ? (
+        <div className="login-providers">
+          <span>or</span>
+          {providers.map((provider) => (
+            <a
+              key={provider.id}
+              className="login-provider"
+              href={`${SIGN_IN_URL}?provider=${encodeURIComponent(provider.id)}`}
+            >
+              Continue with {provider.name}
+            </a>
+          ))}
+        </div>
+      ) : null}
 
       {registrationEnabled ? (
         <div className="login-switch">

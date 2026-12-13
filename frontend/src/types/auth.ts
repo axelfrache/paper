@@ -3,6 +3,8 @@ export type AuthConfig = {
   registrationEnabled: boolean;
   /** True while a local instance has no account yet. */
   setupRequired?: boolean;
+  /** External sign-in options an administrator configured. */
+  providers?: LoginProvider[];
   aiEnabled: boolean;
 };
 
@@ -15,11 +17,15 @@ export type AuthUser = {
   avatarUrl: string | null;
 };
 
+export type LoginProvider = { id: string; name: string };
+
 export type ManagedUser = {
   id: string;
   email: string;
   name: string;
   isAdmin: boolean;
+  /** The identity provider grants the role, so it cannot be removed here. */
+  adminFromProvider?: boolean;
   disabled: boolean;
   createdAt: string;
 };
@@ -28,4 +34,23 @@ export type AdminSettings = {
   registrationEnabled: boolean;
   /** Fixed by the environment: the screen cannot change it. */
   registrationLocked: boolean;
+};
+
+export type AuthProviderView = {
+  id: string;
+  name: string;
+  issuerUrl: string;
+  clientId: string;
+  hasSecret: boolean;
+  scopes: string[];
+  roleClaim: string;
+  adminRole: string;
+  autoCreate: boolean;
+  allowedDomains: string[];
+  enabled: boolean;
+};
+
+export type AuthProviderInput = Omit<AuthProviderView, "id" | "hasSecret"> & {
+  /** Left empty on an edit, the stored secret is kept. */
+  clientSecret: string;
 };

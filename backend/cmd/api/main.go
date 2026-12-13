@@ -204,7 +204,18 @@ func main() {
 			required, _ := setupService.Required(ctx)
 			return required
 		})
-		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService}
+		box, berr := service.NewSecretBox(cfg.AuthSecret)
+		if berr != nil {
+			log.Fatalf("secret box failed: %v", berr)
+		}
+		federationRepo, ferr := postgres.NewFederationRepository(startupCtx, cfg.DatabaseURL)
+		if ferr != nil {
+			log.Fatalf("provider database connection failed: %v", ferr)
+		}
+		defer federationRepo.Close()
+		federation := service.NewFederation(federationRepo, federationRepo, localUsers, authadapter.NewOIDCConnector(), box, cfg.AuthRedirectURL)
+		authService.SetFederation(federation)
+		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService, Providers: federation}
 	}
 
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{

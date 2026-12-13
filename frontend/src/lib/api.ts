@@ -15,6 +15,8 @@ import type {
 import type {
   AdminSettings,
   AuthConfig,
+  AuthProviderInput,
+  AuthProviderView,
   AuthUser,
   ManagedUser,
 } from "../types/auth";
@@ -151,6 +153,39 @@ export function setRegistrationEnabled(registrationEnabled: boolean) {
     method: "PUT",
     body: JSON.stringify({ registrationEnabled }),
   });
+}
+
+export function listAuthProviders() {
+  return request<{ providers: AuthProviderView[]; redirectUrl: string }>(
+    "/api/admin/providers",
+  );
+}
+
+export function createAuthProvider(input: AuthProviderInput) {
+  return request<AuthProviderView>("/api/admin/providers", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAuthProvider(id: string, input: AuthProviderInput) {
+  return request<AuthProviderView>(
+    `/api/admin/providers/${encodeURIComponent(id)}`,
+    { method: "PUT", body: JSON.stringify(input) },
+  );
+}
+
+export function deleteAuthProvider(id: string) {
+  return request<void>(`/api/admin/providers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function checkAuthProvider(issuerUrl: string) {
+  return request<{ authorizationEndpoint: string; tokenEndpoint: string }>(
+    "/api/admin/providers/check",
+    { method: "POST", body: JSON.stringify({ issuerUrl }) },
+  );
 }
 
 export function logout() {

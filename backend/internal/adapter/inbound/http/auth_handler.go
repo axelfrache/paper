@@ -1,8 +1,10 @@
 package http
 
 import (
+	"errors"
 	"log"
 	stdhttp "net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -52,12 +54,41 @@ func (h *AuthHandler) Config(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		"provider":            config.Provider,
 		"registrationEnabled": config.RegistrationEnabled,
 		"setupRequired":       config.SetupRequired,
+		"providers":           providersOrEmpty(config.Providers),
 		"aiEnabled":           h.config.AIEnabled,
 	})
 }
 
+func providersOrEmpty(providers []domain.LoginProvider) []domain.LoginProvider {
+	if providers == nil {
+		return []domain.LoginProvider{}
+	}
+	return providers
+}
+
+// loginFailure sends the browser back to the sign-in screen, with the reason when it is safe to show.
+func loginFailure(w stdhttp.ResponseWriter, r *stdhttp.Request, err error) {
+	target := "/?authError=login"
+	var appErr *domain.AppError
+	if errors.As(err, &appErr) && (appErr.Kind == domain.KindForbidden || appErr.Kind == domain.KindInvalid) {
+		target += "&authMessage=" + url.QueryEscape(appErr.Message)
+	}
+	stdhttp.Redirect(w, r, target, stdhttp.StatusFound)
+}
+
 func (h *AuthHandler) Login(w stdhttp.ResponseWriter, r *stdhttp.Request) {
-	start, err := h.service.BeginLogin(r.URL.Query().Get("mode") == "register", r.URL.Query().Get("returnTo"))
+	var start domain.LoginStart
+	var err error
+	if providerID := r.URL.Query().Get("provider"); providerID != "" {
+		start, err = h.service.BeginFederatedLogin(r.Context(), providerID, r.URL.Query().Get("returnTo"))
+		if err != nil {
+			log.Printf("auth: could not start sign-in with provider %q: %v", providerID, err)
+			loginFailure(w, r, err)
+			return
+		}
+	} else {
+		start, err = h.service.BeginLogin(r.URL.Query().Get("mode") == "register", r.URL.Query().Get("returnTo"))
+	}
 	if err != nil {
 		writeError(w, err)
 		return
@@ -74,6 +105,7 @@ func (h *AuthHandler) Callback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	query := r.URL.Query()
 	providerError := query.Get("error")
 	var result domain.LoginResult
+	var loginErr error
 	reason := ""
 	stateCookie, cookieErr := r.Cookie(loginStateCookieName)
 	switch {
@@ -87,6 +119,7 @@ func (h *AuthHandler) Callback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		result, err = h.service.CompleteLogin(r.Context(), stateCookie.Value, query.Get("state"), query.Get("code"))
 		if err != nil {
 			reason = err.Error()
+			loginErr = err
 		}
 	}
 	h.clearLoginCookie(w)
@@ -97,7 +130,10 @@ func (h *AuthHandler) Callback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	_, alreadyRetried := r.Cookie(loginRetryCookieName)
-	retry := alreadyRetried != nil && providerError != "access_denied"
+	var refused *domain.AppError
+	// A refusal (no access, disabled account) will not change on a second attempt.
+	denied := errors.As(loginErr, &refused) && refused.Kind == domain.KindForbidden
+	retry := alreadyRetried != nil && providerError != "access_denied" && !denied
 	log.Printf("auth: login callback failed (retrying: %t): %s", retry, reason)
 	if retry {
 		stdhttp.SetCookie(w, &stdhttp.Cookie{
@@ -109,7 +145,7 @@ func (h *AuthHandler) Callback(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	h.clearRetryCookie(w)
-	stdhttp.Redirect(w, r, "/?authError=login", stdhttp.StatusFound)
+	loginFailure(w, r, loginErr)
 }
 
 type passwordCredentialsDTO struct {
