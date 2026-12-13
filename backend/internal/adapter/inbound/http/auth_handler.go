@@ -45,7 +45,7 @@ func userResponse(user domain.User, profile domain.UserProfile) map[string]any {
 	return map[string]any{
 		"id": user.ID, "email": user.Email, "name": name,
 		"roles": user.Roles, "isAdmin": user.IsAdmin(), "avatarUrl": avatarURL,
-		"hasPassword": user.HasPassword,
+		"hasPassword": user.HasPassword, "mustChangePassword": user.MustChangePassword,
 	}
 }
 
@@ -275,6 +275,13 @@ func truncate(text string, limit int) string {
 	return text[:limit]
 }
 
+// allowedBeforePasswordChange is what an account that must choose a new password can still reach:
+// find out who it is, change the password, and sign out.
+var allowedBeforePasswordChange = map[string]bool{
+	"/api/auth/me":          true,
+	"/api/account/password": true,
+}
+
 func requireAuth(service port.AuthService, next stdhttp.Handler, protectWrites ...bool) stdhttp.Handler {
 	return stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		cookie, err := r.Cookie(sessionCookieName)
@@ -285,6 +292,10 @@ func requireAuth(service port.AuthService, next stdhttp.Handler, protectWrites .
 		user, err := service.Authenticate(r.Context(), cookie.Value)
 		if err != nil {
 			writeError(w, err)
+			return
+		}
+		if user.MustChangePassword && !allowedBeforePasswordChange[r.URL.Path] {
+			writeError(w, domain.NewForbiddenError("Choose a new password before continuing."))
 			return
 		}
 		if len(protectWrites) > 0 && protectWrites[0] {

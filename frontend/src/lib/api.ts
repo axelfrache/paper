@@ -126,6 +126,7 @@ export function createManagedUser(input: {
   name: string;
   password: string;
   admin: boolean;
+  mustChangePassword: boolean;
 }) {
   return request<ManagedUser>("/api/admin/users", {
     method: "POST",
@@ -143,10 +144,14 @@ export function updateManagedUser(
   });
 }
 
-export function resetManagedUserPassword(id: string, password: string) {
+export function resetManagedUserPassword(
+  id: string,
+  password: string,
+  mustChange: boolean,
+) {
   return request<void>(`/api/admin/users/${encodeURIComponent(id)}/password`, {
     method: "POST",
-    body: JSON.stringify({ password }),
+    body: JSON.stringify({ password, mustChange }),
   });
 }
 

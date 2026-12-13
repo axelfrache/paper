@@ -3,6 +3,7 @@ import { loadWithCache } from "./lib/offline";
 import { useEffect, useRef, useState } from "react";
 import { onAccountDeleted } from "./lib/accountDeletion";
 import { LoginPage } from "./components/LoginPage";
+import { PasswordRequiredPage } from "./components/PasswordRequiredPage";
 import { SetupPage } from "./components/SetupPage";
 import {
   APIError,
@@ -152,6 +153,20 @@ export default function App() {
         onToggleTheme={() =>
           setTheme((current) => (current === "dark" ? "light" : "dark"))
         }
+      />
+    );
+  }
+
+  if (user.mustChangePassword) {
+    return (
+      <PasswordRequiredPage
+        user={user}
+        theme={theme}
+        onLogout={async () => {
+          const result = await logout();
+          await localClear();
+          window.location.assign(result.redirectTo || "/");
+        }}
       />
     );
   }

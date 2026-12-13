@@ -217,10 +217,10 @@ func TestResetPasswordSignsTheAccountOutEverywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.admin.ResetPassword(asUser(admin, true), login.User.ID, "short"); err == nil {
+	if err := f.admin.ResetPassword(asUser(admin, true), login.User.ID, "short", false); err == nil {
 		t.Fatal("a weak password was accepted")
 	}
-	if err := f.admin.ResetPassword(asUser(admin, true), login.User.ID, "another-password"); err != nil {
+	if err := f.admin.ResetPassword(asUser(admin, true), login.User.ID, "another-password", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Authenticate(context.Background(), login.SessionToken); err == nil {
