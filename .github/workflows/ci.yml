@@ -9,6 +9,9 @@ on:
   pull_request:
     branches:
       - main
+  # Dispatched on the release tag by create-release.yml: a tag created with
+  # GITHUB_TOKEN does not trigger the `push` event above.
+  workflow_dispatch:
 
 permissions:
   contents: read
