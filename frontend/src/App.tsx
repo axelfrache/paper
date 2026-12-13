@@ -138,6 +138,10 @@ export default function App() {
         config={config}
         theme={theme}
         error={new URLSearchParams(window.location.search).has("authError")}
+        errorMessage={
+          new URLSearchParams(window.location.search).get("authMessage") ??
+          undefined
+        }
         onToggleTheme={() =>
           setTheme((current) => (current === "dark" ? "light" : "dark"))
         }

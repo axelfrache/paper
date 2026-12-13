@@ -130,6 +130,9 @@ func main() {
 	case "filesystem":
 		imageStorage, err = filesystemadapter.New(cfg.FilesystemStoragePath)
 	case "s3":
+		if cfg.S3AccessKey == "" || cfg.S3SecretKey == "" {
+			log.Fatal("S3_ACCESS_KEY and S3_SECRET_KEY are required when STORAGE_PROVIDER=s3")
+		}
 		imageStorage, err = s3adapter.New(startupCtx, s3adapter.Config{
 			Endpoint:  cfg.S3Endpoint,
 			Region:    cfg.S3Region,
@@ -204,7 +207,18 @@ func main() {
 			required, _ := setupService.Required(ctx)
 			return required
 		})
-		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService}
+		box, berr := service.NewSecretBox(cfg.AuthSecret)
+		if berr != nil {
+			log.Fatalf("secret box failed: %v", berr)
+		}
+		federationRepo, ferr := postgres.NewFederationRepository(startupCtx, cfg.DatabaseURL)
+		if ferr != nil {
+			log.Fatalf("provider database connection failed: %v", ferr)
+		}
+		defer federationRepo.Close()
+		federation := service.NewFederation(federationRepo, federationRepo, localUsers, authadapter.NewOIDCConnector(), box, cfg.AuthRedirectURL)
+		authService.SetFederation(federation)
+		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService, Providers: federation}
 	}
 
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{

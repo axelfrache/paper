@@ -9,8 +9,9 @@ import (
 
 // LocalAdmin groups the services that only exist on an instance with local accounts.
 type LocalAdmin struct {
-	Admin port.AdminService
-	Setup port.SetupService
+	Admin     port.AdminService
+	Setup     port.SetupService
+	Providers port.ProviderAdminService
 }
 
 type AdminHandler struct {
@@ -137,4 +138,69 @@ func (h *AuthHandler) Setup(setup port.SetupService) stdhttp.HandlerFunc {
 		h.setSessionCookie(w, result.SessionToken)
 		writeJSON(w, stdhttp.StatusOK, map[string]string{"redirectTo": result.ReturnTo})
 	}
+}
+
+type ProviderHandler struct {
+	providers port.ProviderAdminService
+}
+
+func (h *ProviderHandler) List(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	providers, err := h.providers.List(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, map[string]any{"providers": providers, "redirectUrl": h.providers.RedirectURL()})
+}
+
+func (h *ProviderHandler) Create(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var input domain.AuthProviderInput
+	if err := decodeJSON(w, r, &input); err != nil {
+		writeError(w, err)
+		return
+	}
+	view, err := h.providers.Create(r.Context(), input)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusCreated, view)
+}
+
+func (h *ProviderHandler) Update(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var input domain.AuthProviderInput
+	if err := decodeJSON(w, r, &input); err != nil {
+		writeError(w, err)
+		return
+	}
+	view, err := h.providers.Update(r.Context(), r.PathValue("id"), input)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, view)
+}
+
+func (h *ProviderHandler) Delete(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	if err := h.providers.Delete(r.Context(), r.PathValue("id")); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
+}
+
+func (h *ProviderHandler) Check(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var dto struct {
+		IssuerURL string `json:"issuerUrl"`
+	}
+	if err := decodeJSON(w, r, &dto); err != nil {
+		writeError(w, err)
+		return
+	}
+	check, err := h.providers.Check(r.Context(), dto.IssuerURL)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, check)
 }

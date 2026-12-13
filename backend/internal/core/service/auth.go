@@ -38,16 +38,19 @@ type Auth struct {
 	now          func() time.Time
 	// registration decides at request time whether sign-ups are open.
 	registration func(context.Context) bool
+	federation   port.Federation
 	// setupRequired reports whether the instance still waits for its first account.
 	setupRequired func(context.Context) bool
 }
 
 type loginState struct {
-	State    string    `json:"state"`
-	Nonce    string    `json:"nonce"`
-	Verifier string    `json:"verifier"`
-	ReturnTo string    `json:"returnTo"`
-	Expires  time.Time `json:"expires"`
+	// ProviderID is set when the login goes through a provider added from the admin screen.
+	ProviderID string    `json:"providerId,omitempty"`
+	State      string    `json:"state"`
+	Nonce      string    `json:"nonce"`
+	Verifier   string    `json:"verifier"`
+	ReturnTo   string    `json:"returnTo"`
+	Expires    time.Time `json:"expires"`
 }
 
 func NewAuth(provider port.IdentityProvider, sessions port.SessionRepository, config AuthConfig) (*Auth, error) {
@@ -102,6 +105,11 @@ func (s *Auth) SetSetupCheck(check func(context.Context) bool) {
 	s.setupRequired = check
 }
 
+// SetFederation enables sign-in through providers configured by administrators.
+func (s *Auth) SetFederation(federation port.Federation) {
+	s.federation = federation
+}
+
 func (s *Auth) registrationEnabled(ctx context.Context) bool {
 	if s.registration != nil {
 		return s.registration(ctx)
@@ -113,6 +121,13 @@ func (s *Auth) Config(ctx context.Context) domain.AuthConfig {
 	config := domain.AuthConfig{Provider: s.providerName, RegistrationEnabled: s.registrationEnabled(ctx)}
 	if s.setupRequired != nil {
 		config.SetupRequired = s.setupRequired(ctx)
+	}
+	if s.federation != nil {
+		if providers, err := s.federation.Providers(ctx); err != nil {
+			log.Printf("auth: listing sign-in providers failed: %v", err)
+		} else {
+			config.Providers = providers
+		}
 	}
 	return config
 }
@@ -163,15 +178,18 @@ func (s *Auth) BeginLogin(register bool, returnTo string) (domain.LoginStart, er
 }
 
 func (s *Auth) CompleteLogin(ctx context.Context, stateToken, state, code string) (domain.LoginResult, error) {
-	if s.provider == nil {
-		return domain.LoginResult{}, domain.NewInvalidError("This authentication provider does not support redirect login.")
-	}
 	var login loginState
 	if err := s.open(stateToken, &login); err != nil {
 		return domain.LoginResult{}, domain.NewUnauthorizedError("The login request is invalid or expired.")
 	}
 	if s.now().After(login.Expires) || subtle.ConstantTimeCompare([]byte(login.State), []byte(state)) != 1 {
 		return domain.LoginResult{}, domain.NewUnauthorizedError("The login request is invalid or expired.")
+	}
+	if login.ProviderID != "" {
+		return s.completeFederated(ctx, login, code)
+	}
+	if s.provider == nil {
+		return domain.LoginResult{}, domain.NewInvalidError("This authentication provider does not support redirect login.")
 	}
 	user, tokens, err := s.provider.Exchange(ctx, code, login.Verifier, login.Nonce)
 	if err != nil {
@@ -186,6 +204,50 @@ func (s *Auth) CompleteLogin(ctx context.Context, stateToken, state, code string
 		return domain.LoginResult{}, err
 	}
 	return domain.LoginResult{SessionToken: sessionToken, ReturnTo: login.ReturnTo, User: user}, nil
+}
+
+// BeginFederatedLogin starts a sign-in through a provider an administrator configured.
+func (s *Auth) BeginFederatedLogin(ctx context.Context, providerID, returnTo string) (domain.LoginStart, error) {
+	if s.federation == nil {
+		return domain.LoginStart{}, domain.NewInvalidError("External sign-in is not enabled.")
+	}
+	state, err := randomToken(24)
+	if err != nil {
+		return domain.LoginStart{}, err
+	}
+	nonce, err := randomToken(24)
+	if err != nil {
+		return domain.LoginStart{}, err
+	}
+	verifier, err := randomToken(48)
+	if err != nil {
+		return domain.LoginStart{}, err
+	}
+	payload := loginState{
+		ProviderID: providerID, State: state, Nonce: nonce, Verifier: verifier,
+		ReturnTo: safeReturnTo(returnTo), Expires: s.now().UTC().Add(s.config.LoginTTL),
+	}
+	stateToken, err := s.seal(payload)
+	if err != nil {
+		return domain.LoginStart{}, err
+	}
+	digest := sha256.Sum256([]byte(verifier))
+	target, err := s.federation.Begin(ctx, providerID, state, nonce, base64.RawURLEncoding.EncodeToString(digest[:]))
+	if err != nil {
+		return domain.LoginStart{}, err
+	}
+	return domain.LoginStart{URL: target, StateToken: stateToken, ExpiresAt: payload.Expires}, nil
+}
+
+func (s *Auth) completeFederated(ctx context.Context, login loginState, code string) (domain.LoginResult, error) {
+	if s.federation == nil {
+		return domain.LoginResult{}, domain.NewInvalidError("External sign-in is not enabled.")
+	}
+	user, err := s.federation.Complete(ctx, login.ProviderID, code, login.Verifier, login.Nonce)
+	if err != nil {
+		return domain.LoginResult{}, err
+	}
+	return s.passwordSession(ctx, user, login.ReturnTo)
 }
 
 func (s *Auth) LoginWithPassword(ctx context.Context, email, password, returnTo string) (domain.LoginResult, error) {

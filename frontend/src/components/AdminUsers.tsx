@@ -125,6 +125,7 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
                   {user.isAdmin ? (
                     <span>
                       <ShieldCheck size={11} /> Admin
+                      {user.adminFromProvider ? " (provider)" : ""}
                     </span>
                   ) : null}
                   {user.disabled ? <span>Disabled</span> : null}
@@ -134,7 +135,12 @@ export function AdminUsers({ currentUserId, onClose }: AdminUsersProps) {
               <div className="admin-user-actions">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || (user.isAdmin && user.adminFromProvider)}
+                  title={
+                    user.adminFromProvider
+                      ? "This role comes from the sign-in provider."
+                      : undefined
+                  }
                   onClick={() =>
                     void run(() =>
                       updateManagedUser(user.id, { admin: !user.isAdmin }),

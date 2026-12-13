@@ -98,6 +98,10 @@ func (r *UserRepository) SetDisabled(_ context.Context, id string, disabled bool
 	return r.change(id, func(record *domain.UserRecord) { record.Disabled = disabled })
 }
 
+func (r *UserRepository) SetClaimAdmin(_ context.Context, id string, admin bool) error {
+	return r.change(id, func(record *domain.UserRecord) { record.ClaimAdmin = admin })
+}
+
 func (r *UserRepository) SetPasswordHash(_ context.Context, id, hash string) error {
 	return r.change(id, func(record *domain.UserRecord) { record.PasswordHash = hash })
 }

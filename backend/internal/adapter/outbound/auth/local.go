@@ -192,7 +192,7 @@ func (l *Local) EnsureAdmin(ctx context.Context, email, name, password string) (
 const adminRole = domain.AdminRole
 
 func userFromRecord(record domain.UserRecord) domain.User {
-	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.Roles}
+	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.EffectiveRoles()}
 }
 
 func normalizeEmail(email string) (string, error) {

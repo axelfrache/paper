@@ -169,4 +169,43 @@ describe("LoginPage", () => {
       /build-standalone\.sh/,
     );
   });
+
+  it("offers each configured provider next to the password form", () => {
+    const host = mount({
+      provider: "local",
+      registrationEnabled: false,
+      aiEnabled: false,
+      providers: [{ id: "keycloak", name: "Keycloak" }],
+    });
+    openLocalForm(host);
+    const link = host.querySelector<HTMLAnchorElement>(".login-provider");
+    expect(link?.textContent).toBe("Continue with Keycloak");
+    expect(link?.getAttribute("href")).toBe(
+      "/api/auth/login?provider=keycloak",
+    );
+  });
+
+  it("shows the reason the server gave for a refused sign-in", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    act(() => {
+      root?.render(
+        <LoginPage
+          config={{
+            provider: "local",
+            registrationEnabled: false,
+            aiEnabled: false,
+          }}
+          theme="light"
+          error
+          errorMessage="You do not have access yet."
+          onToggleTheme={() => {}}
+        />,
+      );
+    });
+    expect(host.querySelector("[role=alert]")?.textContent).toBe(
+      "You do not have access yet.",
+    );
+  });
 });
