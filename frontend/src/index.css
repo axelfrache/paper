@@ -7963,3 +7963,24 @@ span.account-avatar-lg {
 .account-password form > strong {
   font-size: 13px;
 }
+
+.ac-log-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 24px;
+  border-bottom: 1px solid var(--line-soft);
+  list-style: none;
+}
+
+.ac-log-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ac-log-row time {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+}

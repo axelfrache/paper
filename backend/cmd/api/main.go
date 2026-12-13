@@ -194,6 +194,13 @@ func main() {
 			RegistrationDefault: cfg.AuthRegistration,
 			RegistrationLocked:  cfg.AuthRegistrationFixed,
 		})
+		auditRepo, auerr := postgres.NewAuditRepository(startupCtx, cfg.DatabaseURL)
+		if auerr != nil {
+			log.Fatalf("audit database connection failed: %v", auerr)
+		}
+		defer auditRepo.Close()
+		audit := service.NewAudit(auditRepo)
+		adminService.SetAudit(audit)
 		authService.SetRegistrationPolicy(adminService.RegistrationEnabled)
 		setupToken := ""
 		if count, cerr := localUsers.Count(startupCtx); cerr != nil {
@@ -203,6 +210,7 @@ func main() {
 			log.Printf("Paper has no account yet. Open %s and create the administrator with this setup token: %s", cfg.AuthPublicURL, setupToken)
 		}
 		setupService := service.NewSetup(localUsers, local, setupToken)
+		setupService.SetAudit(audit)
 		authService.SetSetupCheck(func(ctx context.Context) bool {
 			required, _ := setupService.Required(ctx)
 			return required
@@ -218,6 +226,7 @@ func main() {
 		defer federationRepo.Close()
 		federation := service.NewFederation(federationRepo, federationRepo, localUsers, authadapter.NewOIDCConnector(), box, cfg.AuthRedirectURL)
 		adminService.SetDirectory(federationRepo)
+		federation.SetAudit(audit)
 		authService.SetFederation(federation)
 		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService, Providers: federation}
 	}
@@ -316,8 +325,14 @@ func runAdminCommand(cfg config.Config, args []string) int {
 		return 1
 	}
 	defer sessions.Close()
+	auditRepo, err := postgres.NewAuditRepository(ctx, cfg.DatabaseURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "database connection failed: %v\n", err)
+		return 1
+	}
+	defer auditRepo.Close()
 	password := newSetupToken()
-	if err := recoverAccess(ctx, authadapter.NewLocal(users), sessions, args[1], password); err != nil {
+	if err := recoverAccess(ctx, authadapter.NewLocal(users), sessions, service.NewAudit(auditRepo), args[1], password); err != nil {
 		fmt.Fprintf(os.Stderr, "recover failed: %v\n", err)
 		return 1
 	}

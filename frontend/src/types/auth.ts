@@ -60,3 +60,16 @@ export type AuthProviderInput = Omit<AuthProviderView, "id" | "hasSecret"> & {
   /** Left empty on an edit, the stored secret is kept. */
   clientSecret: string;
 };
+
+export type AuditEvent = {
+  id: number;
+  at: string;
+  actorId: string;
+  actorEmail: string;
+  /** A stable code such as "user.disable" or "provider.delete". */
+  action: string;
+  targetId: string;
+  /** What the action was about, as it was named when it happened. */
+  target: string;
+  detail: string;
+};

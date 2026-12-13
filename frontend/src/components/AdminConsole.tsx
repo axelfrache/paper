@@ -1,4 +1,4 @@
-import { KeyRound, UsersRound, X } from "lucide-react";
+import { History, KeyRound, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getAdminSettings,
@@ -12,12 +12,13 @@ import type {
   AuthUser,
   ManagedUser,
 } from "../types/auth";
+import { AdminActivityPanel } from "./AdminActivityPanel";
 import { AdminProvidersPanel } from "./AdminProvidersPanel";
 import { AdminUsersPanel } from "./AdminUsersPanel";
 import { adminMessage } from "./adminShared";
 import type { AdminRunner } from "./adminShared";
 
-export type AdminSection = "users" | "providers";
+export type AdminSection = "users" | "providers" | "activity";
 
 type AdminConsoleProps = {
   account: AuthUser;
@@ -126,6 +127,15 @@ export function AdminConsole({
               : ""}
           </span>
         </button>
+        <button
+          type="button"
+          className={`ac-nav-item${section === "activity" ? " on" : ""}`}
+          aria-current={section === "activity" ? "page" : undefined}
+          onClick={() => choose("activity")}
+        >
+          <History size={15} strokeWidth={1.8} />
+          Activity
+        </button>
         <div className="ac-nav-foot">
           <b>{label}</b>
           {account.name ? account.email : null}
@@ -153,7 +163,8 @@ export function AdminConsole({
             currentUserId={account.id}
             run={run}
           />
-        ) : (
+        ) : null}
+        {section === "providers" ? (
           <AdminProvidersPanel
             providers={providers}
             settings={settings}
@@ -163,7 +174,10 @@ export function AdminConsole({
             run={run}
             setError={setError}
           />
-        )}
+        ) : null}
+        {section === "activity" ? (
+          <AdminActivityPanel setError={setError} />
+        ) : null}
       </section>
     </dialog>
   );

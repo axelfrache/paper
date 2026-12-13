@@ -156,6 +156,8 @@ type SettingsRepository interface {
 // AdminService manages the accounts and settings of a local instance.
 type AdminService interface {
 	ListUsers(ctx context.Context) ([]domain.ManagedUser, error)
+	// AuditLog returns the latest administration actions, newest first.
+	AuditLog(ctx context.Context, limit int) ([]domain.AuditEvent, error)
 	CreateUser(ctx context.Context, input domain.NewUserInput) (domain.ManagedUser, error)
 	SetAdmin(ctx context.Context, id string, admin bool) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
@@ -256,6 +258,12 @@ type ConversationalAssistant interface {
 
 type AINoteSearch interface {
 	SearchAI(context.Context, string, string, int) ([]domain.Note, error)
+}
+
+// AuditRepository stores the log of administration actions.
+type AuditRepository interface {
+	Record(ctx context.Context, event domain.AuditEvent) error
+	List(ctx context.Context, limit int) ([]domain.AuditEvent, error)
 }
 
 // ProviderRepository stores the OIDC providers added from the admin screen.

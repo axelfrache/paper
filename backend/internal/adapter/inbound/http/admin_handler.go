@@ -2,6 +2,7 @@ package http
 
 import (
 	stdhttp "net/http"
+	"strconv"
 
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/axelfrache/paper/backend/internal/core/port"
@@ -25,6 +26,16 @@ func (h *AdminHandler) ListUsers(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	writeJSON(w, stdhttp.StatusOK, users)
+}
+
+func (h *AdminHandler) Audit(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	events, err := h.admin.AuditLog(r.Context(), limit)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, stdhttp.StatusOK, events)
 }
 
 func (h *AdminHandler) CreateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) {

@@ -17,6 +17,7 @@ import type {
   AuthConfig,
   AuthProviderInput,
   AuthProviderView,
+  AuditEvent,
   AuthUser,
   ManagedUser,
 } from "../types/auth";
@@ -205,6 +206,10 @@ export function changePassword(currentPassword: string, newPassword: string) {
     method: "POST",
     body: JSON.stringify({ currentPassword, newPassword }),
   });
+}
+
+export function listAuditEvents(limit = 100) {
+  return request<AuditEvent[]>(`/api/admin/audit?limit=${limit}`);
 }
 
 export function logout() {

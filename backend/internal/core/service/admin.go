@@ -27,6 +27,20 @@ type Admin struct {
 	settings    port.SettingsRepository
 	config      AdminConfig
 	directory   port.IdentityDirectory
+	audit       *Audit
+}
+
+// SetAudit makes administration actions appear in the audit log.
+func (s *Admin) SetAudit(audit *Audit) {
+	s.audit = audit
+}
+
+// AuditLog lists the latest administration actions for an administrator.
+func (s *Admin) AuditLog(ctx context.Context, limit int) ([]domain.AuditEvent, error) {
+	if _, err := requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+	return s.audit.List(ctx, limit)
 }
 
 // SetDirectory lets the user list show how each account signs in.
@@ -85,7 +99,8 @@ func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
 // CreateUser adds an account whatever the sign-up setting says: it is how an
 // administrator brings people in when self-registration is closed.
 func (s *Admin) CreateUser(ctx context.Context, input domain.NewUserInput) (domain.ManagedUser, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return domain.ManagedUser{}, err
 	}
 	user, err := s.credentials.Register(ctx, input.Email, input.Name, input.Password)
@@ -101,6 +116,11 @@ func (s *Admin) CreateUser(ctx context.Context, input domain.NewUserInput) (doma
 	if err != nil {
 		return domain.ManagedUser{}, err
 	}
+	detail := "member"
+	if input.Admin {
+		detail = "administrator"
+	}
+	s.audit.Record(ctx, actor, "user.create", record.ID, record.Email, detail)
 	return domain.ManagedUser{
 		ID: record.ID, Email: record.Email, Name: record.Name,
 		IsAdmin: isAdminRecord(record), CreatedAt: record.CreatedAt,
@@ -122,7 +142,8 @@ func (s *Admin) otherActiveAdmin(ctx context.Context, id string) (bool, error) {
 }
 
 func (s *Admin) SetAdmin(ctx context.Context, id string, admin bool) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return err
 	}
 	record, err := s.users.GetByID(ctx, id)
@@ -148,7 +169,15 @@ func (s *Admin) SetAdmin(ctx context.Context, id string, admin bool) error {
 	} else if !ok {
 		return domain.NewInvalidError("Paper needs at least one active administrator.")
 	}
-	return s.users.SetRoles(ctx, id, roles)
+	if err := s.users.SetRoles(ctx, id, roles); err != nil {
+		return err
+	}
+	action := "user.admin.revoke"
+	if admin {
+		action = "user.admin.grant"
+	}
+	s.audit.Record(ctx, actor, action, record.ID, record.Email, "")
+	return nil
 }
 
 func (s *Admin) SetDisabled(ctx context.Context, id string, disabled bool) error {
@@ -175,6 +204,11 @@ func (s *Admin) SetDisabled(ctx context.Context, id string, disabled bool) error
 	if err := s.users.SetDisabled(ctx, id, disabled); err != nil {
 		return err
 	}
+	action := "user.enable"
+	if disabled {
+		action = "user.disable"
+	}
+	s.audit.Record(ctx, actor, action, record.ID, record.Email, "")
 	if disabled {
 		return s.sessions.DeleteByUser(ctx, id)
 	}
@@ -182,12 +216,18 @@ func (s *Admin) SetDisabled(ctx context.Context, id string, disabled bool) error
 }
 
 func (s *Admin) ResetPassword(ctx context.Context, id, password string) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return err
 	}
 	if err := s.credentials.SetPassword(ctx, id, password); err != nil {
 		return err
 	}
+	target := id
+	if record, err := s.users.GetByID(ctx, id); err == nil {
+		target = record.Email
+	}
+	s.audit.Record(ctx, actor, "user.password.reset", id, target, "")
 	// Whoever knew the old password is signed out everywhere.
 	return s.sessions.DeleteByUser(ctx, id)
 }
@@ -211,8 +251,11 @@ func (s *Admin) DeleteUser(ctx context.Context, id string) error {
 			return domain.NewInvalidError("Paper needs at least one active administrator.")
 		}
 	}
-	_, err = s.profiles.DeleteAccount(ctx, id, "")
-	return err
+	if _, err := s.profiles.DeleteAccount(ctx, id, ""); err != nil {
+		return err
+	}
+	s.audit.Record(ctx, actor, "user.delete", record.ID, record.Email, "")
+	return nil
 }
 
 func (s *Admin) registrationEnabled(ctx context.Context) (bool, error) {
@@ -252,7 +295,8 @@ func (s *Admin) Settings(ctx context.Context) (domain.AdminSettings, error) {
 }
 
 func (s *Admin) SetRegistration(ctx context.Context, enabled bool) (domain.AdminSettings, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return domain.AdminSettings{}, err
 	}
 	if s.config.RegistrationLocked {
@@ -261,5 +305,10 @@ func (s *Admin) SetRegistration(ctx context.Context, enabled bool) (domain.Admin
 	if err := s.settings.Set(ctx, registrationSetting, strconv.FormatBool(enabled)); err != nil {
 		return domain.AdminSettings{}, err
 	}
+	detail := "closed"
+	if enabled {
+		detail = "open"
+	}
+	s.audit.Record(ctx, actor, "settings.registration", registrationSetting, "Sign-up", detail)
 	return s.Settings(ctx)
 }
