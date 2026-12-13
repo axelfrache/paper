@@ -74,6 +74,10 @@ With `ai-gateway`, use a gateway version that exposes `GET /v1/capabilities` (cl
 
 Conversations stay in memory until reload and responses do not stream.
 
+### Install on a Debian machine
+
+[`scripts/install-paper.sh`](scripts/install-paper.sh) installs PostgreSQL, the release binary and a systemd service on Debian or Ubuntu (a Proxmox container, a VM, a VPS), with `AUTH_PROVIDER=local` and a generated secret. The configuration goes to `/opt/paper/.env`, readable by root only, and `install-paper.sh update` replaces the binary without touching it. A draft Proxmox helper script is in [`deploy/proxmox`](deploy/proxmox).
+
 ### S3 image storage
 
 To try the bundled Garage service, which provisions its own bucket and access key, first put your own credentials in `.env` (the commands are in `.env.example`), then:
