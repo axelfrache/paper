@@ -13,6 +13,7 @@ import {
   type ChatTurn,
 } from "./paperChat";
 import type { AIAction, Note } from "../types/note";
+import { randomId } from "./randomId";
 
 export type Thread = {
   id: string;
@@ -185,7 +186,7 @@ export function usePaperChat(notes: Note[], userId?: string) {
           : originalSelection;
       const chosenAction = action ?? thread.action;
       const turn: ChatTurn = {
-        id: crypto.randomUUID(),
+        id: randomId(),
         question,
         text: "",
         status: "loading",
@@ -330,7 +331,7 @@ export function usePaperChat(notes: Note[], userId?: string) {
         return;
       }
       const context = { ...current.context, noteIds: undefined };
-      const id = `${current.ctxKey}#${crypto.randomUUID()}`;
+      const id = `${current.ctxKey}#${randomId()}`;
       update((s) => {
         const threads = { ...s.threads, [id]: blank(id, context) };
         const stale = chatHistoryList(threads)

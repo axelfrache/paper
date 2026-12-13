@@ -1,4 +1,5 @@
 import { clearThreads } from "./chatStorage";
+import { randomId } from "./randomId";
 
 const prefix = "paper.accountDeleted.";
 const eventName = "paper:account-deleted";
@@ -13,7 +14,7 @@ export function accountDeletionVersion(userId: string) {
 }
 
 export function notifyAccountDeleted(userId: string) {
-  const version = crypto.randomUUID();
+  const version = randomId();
   versions.set(userId, version);
   clearThreads(userId);
   try {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { randomId } from "./randomId";
 
 let pendingBack: Promise<void> = Promise.resolve();
 
@@ -7,7 +8,7 @@ export function useBackLayer(open: boolean, onClose: () => void | false) {
   close.current = onClose;
   useEffect(() => {
     if (!open) return;
-    const token = crypto.randomUUID();
+    const token = randomId();
     let disposed = false;
     let attached = false;
     const pop = () => {
