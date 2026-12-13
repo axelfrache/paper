@@ -17,6 +17,12 @@ type Setup struct {
 	users       port.UserRepository
 	credentials port.CredentialProvider
 	token       string
+	audit       *Audit
+}
+
+// SetAudit makes the creation of the first administrator appear in the audit log.
+func (s *Setup) SetAudit(audit *Audit) {
+	s.audit = audit
 }
 
 func NewSetup(users port.UserRepository, credentials port.CredentialProvider, token string) *Setup {
@@ -39,5 +45,10 @@ func (s *Setup) Complete(ctx context.Context, token, email, name, password strin
 	if s.token == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(token)), []byte(s.token)) != 1 {
 		return domain.User{}, domain.NewForbiddenError("The setup token is incorrect. Find it in the Paper server log.")
 	}
-	return s.credentials.CreateFirstAdmin(ctx, email, name, password)
+	user, err := s.credentials.CreateFirstAdmin(ctx, email, name, password)
+	if err != nil {
+		return domain.User{}, err
+	}
+	s.audit.Record(ctx, user, "setup.first-admin", user.ID, user.Email, "")
+	return user, nil
 }

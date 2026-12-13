@@ -31,6 +31,7 @@ type Federation struct {
 	users       port.UserRepository
 	connector   port.OIDCConnector
 	box         *SecretBox
+	audit       *Audit
 	redirectURL string
 	now         func() time.Time
 
@@ -43,6 +44,11 @@ func NewFederation(providers port.ProviderRepository, identities port.IdentityRe
 		providers: providers, identities: identities, users: users, connector: connector,
 		box: box, redirectURL: redirectURL, now: time.Now, clients: make(map[string]cachedClient),
 	}
+}
+
+// SetAudit makes provider changes appear in the audit log.
+func (s *Federation) SetAudit(audit *Audit) {
+	s.audit = audit
 }
 
 func (s *Federation) RedirectURL() string {
@@ -324,7 +330,8 @@ func (s *Federation) newID(ctx context.Context, name string) (string, error) {
 }
 
 func (s *Federation) Create(ctx context.Context, input domain.AuthProviderInput) (domain.AuthProviderView, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return domain.AuthProviderView{}, err
 	}
 	id, err := s.newID(ctx, input.Name)
@@ -338,11 +345,13 @@ func (s *Federation) Create(ctx context.Context, input domain.AuthProviderInput)
 	if err := s.providers.Save(ctx, provider); err != nil {
 		return domain.AuthProviderView{}, err
 	}
+	s.audit.Record(ctx, actor, "provider.create", provider.ID, provider.Name, "")
 	return providerView(provider), nil
 }
 
 func (s *Federation) Update(ctx context.Context, id string, input domain.AuthProviderInput) (domain.AuthProviderView, error) {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return domain.AuthProviderView{}, err
 	}
 	existing, err := s.providers.Get(ctx, id)
@@ -357,17 +366,24 @@ func (s *Federation) Update(ctx context.Context, id string, input domain.AuthPro
 		return domain.AuthProviderView{}, err
 	}
 	s.forget(id)
+	s.audit.Record(ctx, actor, "provider.update", provider.ID, provider.Name, "")
 	return providerView(provider), nil
 }
 
 func (s *Federation) Delete(ctx context.Context, id string) error {
-	if _, err := requireAdmin(ctx); err != nil {
+	actor, err := requireAdmin(ctx)
+	if err != nil {
 		return err
+	}
+	name := id
+	if existing, err := s.providers.Get(ctx, id); err == nil {
+		name = existing.Name
 	}
 	if err := s.providers.Delete(ctx, id); err != nil {
 		return err
 	}
 	s.forget(id)
+	s.audit.Record(ctx, actor, "provider.delete", id, name, "")
 	return nil
 }
 

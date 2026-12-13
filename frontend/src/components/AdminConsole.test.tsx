@@ -84,6 +84,7 @@ const api = vi.hoisted(() => ({
   updateAuthProvider: vi.fn(),
   deleteAuthProvider: vi.fn(),
   checkAuthProvider: vi.fn(),
+  listAuditEvents: vi.fn(),
 }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api")>()),
@@ -123,6 +124,7 @@ beforeEach(() => {
     registrationEnabled: false,
     registrationLocked: false,
   });
+  api.listAuditEvents.mockResolvedValue([]);
   api.checkAuthProvider.mockResolvedValue({
     authorizationEndpoint: "https://id.example/auth",
     tokenEndpoint: "https://id.example/token",
@@ -455,5 +457,65 @@ describe("Administration, sign-in", () => {
     expect(api.deleteAuthProvider).not.toHaveBeenCalled();
     await click(button(host, "Delete provider"));
     expect(api.deleteAuthProvider).toHaveBeenCalledWith("keycloak");
+  });
+});
+
+describe("Administration, activity", () => {
+  it("lists the latest actions as sentences, newest first", async () => {
+    api.listAuditEvents.mockResolvedValue([
+      {
+        id: 3,
+        at: "2026-12-13T10:00:00Z",
+        actorId: "a",
+        actorEmail: "admin@example.com",
+        action: "user.disable",
+        targetId: "c",
+        target: "bob@example.com",
+        detail: "",
+      },
+      {
+        id: 2,
+        at: "2026-12-13T09:00:00Z",
+        actorId: "a",
+        actorEmail: "admin@example.com",
+        action: "settings.registration",
+        targetId: "auth.registration",
+        target: "Sign-up",
+        detail: "closed",
+      },
+      {
+        id: 1,
+        at: "2026-12-13T08:00:00Z",
+        actorId: "",
+        actorEmail: "command line",
+        action: "recover",
+        targetId: "a",
+        target: "admin@example.com",
+        detail: "",
+      },
+    ]);
+    const host = await mount();
+    await click(button(host, "Activity"));
+    const rows = [...host.querySelectorAll(".ac-log-row .ac-log-text")].map(
+      (row) => row.textContent,
+    );
+    expect(rows).toEqual([
+      "admin@example.com disabled bob@example.com",
+      "admin@example.com closed sign-up",
+      "admin@example.com was recovered from the command line",
+    ]);
+    expect(api.listAuditEvents).toHaveBeenCalled();
+  });
+
+  it("says so when nothing was done yet and shows a load failure", async () => {
+    api.listAuditEvents.mockResolvedValue([]);
+    const host = await mount();
+    await click(button(host, "Activity"));
+    expect(host.textContent).toContain("Nothing yet");
+    api.listAuditEvents.mockRejectedValue(new APIError("Not allowed.", 403));
+    await click(button(host, "Refresh"));
+    expect(host.querySelector("[role=alert]")?.textContent).toContain(
+      "Not allowed.",
+    );
   });
 });
