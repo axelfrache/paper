@@ -283,6 +283,8 @@ type IdentityDirectory interface {
 type OIDCClient interface {
 	AuthorizationURL(state, nonce, codeChallenge string) string
 	Exchange(ctx context.Context, code, verifier, nonce string) (domain.ProviderIdentity, error)
+	// LogoutURL is where to send the browser to end the session at the provider, or returnTo when it has no such page.
+	LogoutURL(idToken, returnTo string) string
 }
 
 // OIDCConnector discovers a provider and returns a client for it.
@@ -306,5 +308,8 @@ type ProviderAdminService interface {
 type Federation interface {
 	Providers(ctx context.Context) ([]domain.LoginProvider, error)
 	Begin(ctx context.Context, providerID, state, nonce, codeChallenge string) (string, error)
-	Complete(ctx context.Context, providerID, code, verifier, nonce string) (domain.User, error)
+	// Complete returns the signed-in account and the ID token to keep for logout.
+	Complete(ctx context.Context, providerID, code, verifier, nonce string) (domain.User, string, error)
+	// LogoutURL is where to send the browser to end the session at the provider, or returnTo when it cannot.
+	LogoutURL(ctx context.Context, providerID, idToken, returnTo string) string
 }

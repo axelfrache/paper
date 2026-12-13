@@ -105,19 +105,33 @@ func (s *Federation) Begin(ctx context.Context, providerID, state, nonce, codeCh
 	return client.AuthorizationURL(state, nonce, codeChallenge), nil
 }
 
-func (s *Federation) Complete(ctx context.Context, providerID, code, verifier, nonce string) (domain.User, error) {
+func (s *Federation) Complete(ctx context.Context, providerID, code, verifier, nonce string) (domain.User, string, error) {
 	provider, client, err := s.client(ctx, providerID)
 	if err != nil {
-		return domain.User{}, err
+		return domain.User{}, "", err
 	}
 	exchangeCtx, cancel := context.WithTimeout(ctx, providerTimeout)
 	defer cancel()
 	identity, err := client.Exchange(exchangeCtx, code, verifier, nonce)
 	if err != nil {
 		log.Printf("auth: code exchange with provider %q failed: %v", providerID, err)
-		return domain.User{}, domain.NewUnauthorizedError("Authentication could not be completed.")
+		return domain.User{}, "", domain.NewUnauthorizedError("Authentication could not be completed.")
 	}
-	return s.resolve(ctx, provider, identity)
+	user, err := s.resolve(ctx, provider, identity)
+	if err != nil {
+		return domain.User{}, "", err
+	}
+	return user, identity.IDToken, nil
+}
+
+// LogoutURL asks the provider where to end the session. A provider that was
+// deleted, disabled or is unreachable leaves the person on returnTo.
+func (s *Federation) LogoutURL(ctx context.Context, providerID, idToken, returnTo string) string {
+	_, client, err := s.client(ctx, providerID)
+	if err != nil {
+		return returnTo
+	}
+	return client.LogoutURL(idToken, returnTo)
 }
 
 func emailAllowed(email string, domains []string) bool {

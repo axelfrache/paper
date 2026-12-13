@@ -52,6 +52,8 @@ type fakeIDP struct {
 	key    *rsa.PrivateKey
 	claims map[string]any
 	nonce  string
+	// endSession is the provider's logout page; empty means it has none.
+	endSession string
 }
 
 func newFakeIDP(t *testing.T) *fakeIDP {
@@ -65,13 +67,17 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	idp.server = httptest.NewServer(mux)
 	t.Cleanup(idp.server.Close)
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		document := map[string]any{
 			"issuer":                                idp.server.URL,
 			"authorization_endpoint":                idp.server.URL + "/authorize",
 			"token_endpoint":                        idp.server.URL + "/token",
 			"jwks_uri":                              idp.server.URL + "/jwks",
 			"id_token_signing_alg_values_supported": []string{"RS256"},
-		})
+		}
+		if idp.endSession != "" {
+			document["end_session_endpoint"] = idp.server.URL + idp.endSession
+		}
+		_ = json.NewEncoder(w).Encode(document)
 	})
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "k1", Algorithm: "RS256", Use: "sig"}}})
@@ -143,5 +149,42 @@ func TestCheckReportsTheEndpointsOrWhyItFailed(t *testing.T) {
 	}
 	if _, err := NewOIDCConnector().Check(context.Background(), idp.server.URL+"/nowhere"); err == nil {
 		t.Fatal("a wrong issuer URL passed the check")
+	}
+}
+
+func TestConnectorKeepsTheIDTokenAndBuildsTheLogoutRequest(t *testing.T) {
+	idp := newFakeIDP(t)
+	idp.endSession = "/logout"
+	idp.nonce = "n-1"
+	idp.claims = map[string]any{"aud": "paper", "sub": "u", "email": "a@example.com"}
+	provider := domain.AuthProvider{IssuerURL: idp.server.URL, ClientID: "paper"}
+	client, err := NewOIDCConnector().Connect(context.Background(), provider, "https://paper.example/api/auth/callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := client.Exchange(context.Background(), "code", "verifier", "n-1")
+	if err != nil || identity.IDToken == "" {
+		t.Fatalf("the ID token was not kept: %#v, %v", identity, err)
+	}
+	target, err := url.Parse(client.LogoutURL(identity.IDToken, "https://paper.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := target.Query()
+	if target.Path != "/logout" || query.Get("id_token_hint") != identity.IDToken ||
+		query.Get("post_logout_redirect_uri") != "https://paper.example" || query.Get("client_id") != "paper" {
+		t.Fatalf("unexpected logout request %s", target)
+	}
+}
+
+func TestLogoutStaysInPaperWhenTheProviderHasNoLogoutPage(t *testing.T) {
+	idp := newFakeIDP(t)
+	provider := domain.AuthProvider{IssuerURL: idp.server.URL, ClientID: "paper"}
+	client, err := NewOIDCConnector().Connect(context.Background(), provider, "https://paper.example/api/auth/callback")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := client.LogoutURL("token", "https://paper.example"); got != "https://paper.example" {
+		t.Fatalf("expected to stay in Paper, got %q", got)
 	}
 }

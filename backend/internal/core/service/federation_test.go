@@ -72,6 +72,9 @@ func (c *connectorStub) AuthorizationURL(state, nonce, challenge string) string 
 func (c *connectorStub) Exchange(context.Context, string, string, string) (domain.ProviderIdentity, error) {
 	return c.identity, nil
 }
+func (c *connectorStub) LogoutURL(idToken, returnTo string) string {
+	return "https://id.example/logout?" + url.Values{"id_token_hint": {idToken}, "post_logout_redirect_uri": {returnTo}}.Encode()
+}
 
 type federationFixture struct {
 	federation *Federation
@@ -115,7 +118,8 @@ func (f federationFixture) addProvider(t *testing.T, input domain.AuthProviderIn
 
 func (f federationFixture) signIn(identity domain.ProviderIdentity) (domain.User, error) {
 	f.connector.identity = identity
-	return f.federation.Complete(context.Background(), "keycloak", "code", "verifier", "nonce")
+	user, _, err := f.federation.Complete(context.Background(), "keycloak", "code", "verifier", "nonce")
+	return user, err
 }
 
 func TestFirstSignInCreatesTheAccountAndMapsTheAdminRole(t *testing.T) {
@@ -306,5 +310,76 @@ func TestSecretBoxRoundTripsAndRejectsAnotherSecret(t *testing.T) {
 	}
 	if empty, _ := box.Seal(""); empty != "" {
 		t.Fatal("an empty secret should stay empty")
+	}
+}
+
+func TestLogoutEndsTheSessionAtTheProvider(t *testing.T) {
+	f := newFederationFixture(t)
+	f.addProvider(t, domain.AuthProviderInput{AutoCreate: true})
+	f.connector.identity = domain.ProviderIdentity{Subject: "s", Email: "ada@example.com", EmailVerified: true, IDToken: "id-token-1"}
+	service, err := NewCredentialAuth("local", auth.NewLocal(f.users), newSessionRepositoryStub(), AuthConfig{Secret: "test-secret", PostLogoutRedirectURL: "https://paper.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetFederation(f.federation)
+	start, err := service.BeginFederatedLogin(context.Background(), "keycloak", "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, _ := url.Parse(start.URL)
+	result, err := service.CompleteLogin(context.Background(), start.StateToken, target.Query().Get("state"), "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Authenticate(context.Background(), result.SessionToken); err != nil {
+		t.Fatalf("a provider session is not accepted: %v", err)
+	}
+
+	redirect, err := service.Logout(context.Background(), result.SessionToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logout, _ := url.Parse(redirect)
+	if logout.Host != "id.example" || logout.Query().Get("id_token_hint") != "id-token-1" ||
+		logout.Query().Get("post_logout_redirect_uri") != "https://paper.example" {
+		t.Fatalf("logout does not go through the provider: %s", redirect)
+	}
+	if _, err := service.Authenticate(context.Background(), result.SessionToken); err == nil {
+		t.Fatal("the Paper session survived the logout")
+	}
+}
+
+func TestLogoutOfAPasswordSessionOrOfARemovedProviderStaysInPaper(t *testing.T) {
+	f := newFederationFixture(t)
+	view := f.addProvider(t, domain.AuthProviderInput{AutoCreate: true})
+	if _, err := auth.NewLocal(f.users).Register(context.Background(), "pw@example.com", "", "first-password"); err != nil {
+		t.Fatal(err)
+	}
+	f.connector.identity = domain.ProviderIdentity{Subject: "s", Email: "ada@example.com", EmailVerified: true, IDToken: "id-token-1"}
+	service, err := NewCredentialAuth("local", auth.NewLocal(f.users), newSessionRepositoryStub(), AuthConfig{Secret: "test-secret", PostLogoutRedirectURL: "https://paper.example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetFederation(f.federation)
+
+	password, err := service.LoginWithPassword(context.Background(), "pw@example.com", "first-password", "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if redirect, _ := service.Logout(context.Background(), password.SessionToken); redirect != "https://paper.example" {
+		t.Fatalf("a password session went to %q", redirect)
+	}
+
+	start, _ := service.BeginFederatedLogin(context.Background(), "keycloak", "/")
+	target, _ := url.Parse(start.URL)
+	federated, err := service.CompleteLogin(context.Background(), start.StateToken, target.Query().Get("state"), "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.federation.Delete(f.admin, view.ID); err != nil {
+		t.Fatal(err)
+	}
+	if redirect, _ := service.Logout(context.Background(), federated.SessionToken); redirect != "https://paper.example" {
+		t.Fatalf("a session of a removed provider went to %q", redirect)
 	}
 }
