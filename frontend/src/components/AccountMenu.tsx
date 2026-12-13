@@ -1,4 +1,5 @@
 import { useBackLayer } from "../lib/useBackLayer";
+import { AdminUsers } from "./AdminUsers";
 import { InstallPaper } from "./InstallPaper";
 import {
   LogOut,
@@ -6,6 +7,7 @@ import {
   ShieldCheck,
   Trash2,
   UserRound,
+  UsersRound,
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -36,6 +38,7 @@ export function AccountMenu({
   const [account, setAccount] = useState<AuthUser>(user);
   const [nameDraft, setNameDraft] = useState(user.name);
   const [busy, setBusy] = useState(false);
+  const [managingUsers, setManagingUsers] = useState(false);
   useBackLayer(open, () => {
     if (busy) return false;
     dialogRef.current?.close();
@@ -200,6 +203,18 @@ export function AccountMenu({
               <ShieldCheck size={13} /> Paper administrator
             </em>
           ) : null}
+          {account.isAdmin && provider === "local" ? (
+            <button
+              type="button"
+              className="account-manage-users"
+              onClick={() => {
+                dialogRef.current?.close();
+                setManagingUsers(true);
+              }}
+            >
+              <UsersRound size={14} /> Manage users
+            </button>
+          ) : null}
           {error ? <div className="account-error">{error}</div> : null}
         </section>
         <InstallPaper />
@@ -279,6 +294,12 @@ export function AccountMenu({
           </button>
         </footer>
       </dialog>
+      {managingUsers ? (
+        <AdminUsers
+          currentUserId={account.id}
+          onClose={() => setManagingUsers(false)}
+        />
+      ) : null}
     </>
   );
 }

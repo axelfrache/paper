@@ -8,30 +8,32 @@ import (
 )
 
 type Config struct {
-	Port                   string
-	DatabaseURL            string
-	AIProvider             string
-	AIBaseURL              string
-	AIAPIKey               string
-	AIModel                string
-	AITimeout              time.Duration
-	StorageProvider        string
-	FilesystemStoragePath  string
-	S3Endpoint             string
-	S3AccessKey            string
-	S3SecretKey            string
-	S3Bucket               string
-	S3Region               string
-	AllowedOrigins         []string
-	AuthProvider           string
-	AuthSecret             string
-	AuthIssuerURL          string
-	AuthClientID           string
-	AuthClientSecret       string
-	AuthRedirectURL        string
-	AuthPublicURL          string
-	AuthCookieSecure       bool
-	AuthRegistration       bool
+	Port                  string
+	DatabaseURL           string
+	AIProvider            string
+	AIBaseURL             string
+	AIAPIKey              string
+	AIModel               string
+	AITimeout             time.Duration
+	StorageProvider       string
+	FilesystemStoragePath string
+	S3Endpoint            string
+	S3AccessKey           string
+	S3SecretKey           string
+	S3Bucket              string
+	S3Region              string
+	AllowedOrigins        []string
+	AuthProvider          string
+	AuthSecret            string
+	AuthIssuerURL         string
+	AuthClientID          string
+	AuthClientSecret      string
+	AuthRedirectURL       string
+	AuthPublicURL         string
+	AuthCookieSecure      bool
+	AuthRegistration      bool
+	// AuthRegistrationFixed is true when AUTH_REGISTRATION_ENABLED is set, so the admin screen cannot change it.
+	AuthRegistrationFixed  bool
 	AuthLegacyOwner        string
 	AuthDevUserID          string
 	AuthDevEmail           string
@@ -91,6 +93,7 @@ func Load() Config {
 		AuthPublicURL:          publicURL,
 		AuthCookieSecure:       getBool("AUTH_COOKIE_SECURE", authProvider == "oidc"),
 		AuthRegistration:       getBool("AUTH_REGISTRATION_ENABLED", true),
+		AuthRegistrationFixed:  strings.TrimSpace(os.Getenv("AUTH_REGISTRATION_ENABLED")) != "",
 		AuthLegacyOwner:        legacyOwner,
 		AuthDevUserID:          devUserID,
 		AuthDevEmail:           getEnv("AUTH_DEV_EMAIL", "developer@paper.local"),

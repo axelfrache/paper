@@ -4,42 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/axelfrache/paper/backend/internal/core/domain"
+	"github.com/axelfrache/paper/backend/internal/adapter/outbound/memory"
 )
 
-type userRepositoryStub struct {
-	byEmail map[string]domain.UserRecord
-	byID    map[string]string
-}
-
-func newUserRepositoryStub() *userRepositoryStub {
-	return &userRepositoryStub{byEmail: make(map[string]domain.UserRecord), byID: make(map[string]string)}
-}
-
-func (r *userRepositoryStub) Create(_ context.Context, record domain.UserRecord) error {
-	r.byEmail[record.Email] = record
-	r.byID[record.ID] = record.Email
-	return nil
-}
-
-func (r *userRepositoryStub) GetByEmail(_ context.Context, email string) (domain.UserRecord, error) {
-	record, ok := r.byEmail[email]
-	if !ok {
-		return domain.UserRecord{}, domain.NewNotFoundError("User was not found.")
-	}
-	return record, nil
-}
-
-func (r *userRepositoryStub) SetRoles(_ context.Context, id string, roles []string) error {
-	email, ok := r.byID[id]
-	if !ok {
-		return domain.NewNotFoundError("User was not found.")
-	}
-	record := r.byEmail[email]
-	record.Roles = roles
-	r.byEmail[email] = record
-	return nil
-}
+func newUserRepositoryStub() *memory.UserRepository { return memory.NewUserRepository() }
 
 func TestLocalRegistersThenAuthenticates(t *testing.T) {
 	local := NewLocal(newUserRepositoryStub())

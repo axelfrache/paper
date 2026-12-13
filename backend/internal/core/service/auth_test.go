@@ -65,6 +65,14 @@ func (r *sessionRepositoryStub) Save(_ context.Context, session domain.Session) 
 func (r *sessionRepositoryStub) SaveLocal(ctx context.Context, session domain.Session) error {
 	return r.Save(ctx, session)
 }
+func (r *sessionRepositoryStub) DeleteByUser(_ context.Context, userID string) error {
+	for id, session := range r.sessions {
+		if session.User.ID == userID {
+			delete(r.sessions, id)
+		}
+	}
+	return nil
+}
 func (r *sessionRepositoryStub) Hold(context.Context, string, bool) (func(), error) {
 	return func() {}, nil
 }

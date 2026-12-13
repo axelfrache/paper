@@ -12,7 +12,12 @@ import type {
   NoteShare,
   ShareInvite,
 } from "../types/note";
-import type { AuthConfig, AuthUser } from "../types/auth";
+import type {
+  AdminSettings,
+  AuthConfig,
+  AuthUser,
+  ManagedUser,
+} from "../types/auth";
 
 export class APIError extends Error {
   status: number;
@@ -95,6 +100,56 @@ export function registerWithPassword(
   return request<{ redirectTo: string }>("/api/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, name, password }),
+  });
+}
+
+export function setupInstance(input: {
+  token: string;
+  email: string;
+  name: string;
+  password: string;
+}) {
+  return request<{ redirectTo: string }>("/api/setup", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listManagedUsers() {
+  return request<ManagedUser[]>("/api/admin/users");
+}
+
+export function updateManagedUser(
+  id: string,
+  change: { admin?: boolean; disabled?: boolean },
+) {
+  return request<void>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(change),
+  });
+}
+
+export function resetManagedUserPassword(id: string, password: string) {
+  return request<void>(`/api/admin/users/${encodeURIComponent(id)}/password`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function deleteManagedUser(id: string) {
+  return request<void>(`/api/admin/users/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function getAdminSettings() {
+  return request<AdminSettings>("/api/admin/settings");
+}
+
+export function setRegistrationEnabled(registrationEnabled: boolean) {
+  return request<AdminSettings>("/api/admin/settings", {
+    method: "PUT",
+    body: JSON.stringify({ registrationEnabled }),
   });
 }
 

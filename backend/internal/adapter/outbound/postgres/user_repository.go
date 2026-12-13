@@ -35,26 +35,53 @@ func (r *UserRepository) Close() {
 	r.pool.Close()
 }
 
+const userColumns = `id, email, display_name, roles, password_hash, disabled, created_at, updated_at`
+
 func (r *UserRepository) Create(ctx context.Context, record domain.UserRecord) error {
 	roles, err := json.Marshal(record.Roles)
 	if err != nil {
 		return err
 	}
 	_, err = r.pool.Exec(ctx, `
-		insert into users (id, email, display_name, roles, password_hash, created_at, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7)
-	`, record.ID, record.Email, record.Name, roles, record.PasswordHash, record.CreatedAt, record.UpdatedAt)
+		insert into users (id, email, display_name, roles, password_hash, disabled, created_at, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)
+	`, record.ID, record.Email, record.Name, roles, record.PasswordHash, record.Disabled, record.CreatedAt, record.UpdatedAt)
 	return err
 }
 
-func (r *UserRepository) GetByEmail(ctx context.Context, email string) (domain.UserRecord, error) {
+// CreateFirst inserts the record only when no user exists. The advisory lock
+// serializes concurrent first-run requests, so exactly one of them wins.
+func (r *UserRepository) CreateFirst(ctx context.Context, record domain.UserRecord) (bool, error) {
+	roles, err := json.Marshal(record.Roles)
+	if err != nil {
+		return false, err
+	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('paper-first-user'))`); err != nil {
+		return false, err
+	}
+	command, err := tx.Exec(ctx, `
+		insert into users (id, email, display_name, roles, password_hash, disabled, created_at, updated_at)
+		select $1, $2, $3, $4, $5, $6, $7, $8
+		where not exists (select 1 from users)
+	`, record.ID, record.Email, record.Name, roles, record.PasswordHash, record.Disabled, record.CreatedAt, record.UpdatedAt)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return command.RowsAffected() == 1, nil
+}
+
+func scanUser(row pgx.Row) (domain.UserRecord, error) {
 	var record domain.UserRecord
 	var roles []byte
-	err := r.pool.QueryRow(ctx, `
-		select id, email, display_name, roles, password_hash, created_at, updated_at
-		from users
-		where email = $1
-	`, email).Scan(&record.ID, &record.Email, &record.Name, &roles, &record.PasswordHash, &record.CreatedAt, &record.UpdatedAt)
+	err := row.Scan(&record.ID, &record.Email, &record.Name, &roles, &record.PasswordHash, &record.Disabled, &record.CreatedAt, &record.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.UserRecord{}, domain.NewNotFoundError("User was not found.")
 	}
@@ -67,12 +94,55 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (domain.U
 	return record, nil
 }
 
+func (r *UserRepository) GetByEmail(ctx context.Context, email string) (domain.UserRecord, error) {
+	return scanUser(r.pool.QueryRow(ctx, `select `+userColumns+` from users where email = $1`, email))
+}
+
+func (r *UserRepository) GetByID(ctx context.Context, id string) (domain.UserRecord, error) {
+	return scanUser(r.pool.QueryRow(ctx, `select `+userColumns+` from users where id = $1`, id))
+}
+
+func (r *UserRepository) List(ctx context.Context) ([]domain.UserRecord, error) {
+	rows, err := r.pool.Query(ctx, `select `+userColumns+` from users order by created_at, email`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var records []domain.UserRecord
+	for rows.Next() {
+		record, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, record)
+	}
+	return records, rows.Err()
+}
+
+func (r *UserRepository) Count(ctx context.Context) (int, error) {
+	var count int
+	err := r.pool.QueryRow(ctx, `select count(*) from users`).Scan(&count)
+	return count, err
+}
+
 func (r *UserRepository) SetRoles(ctx context.Context, id string, roles []string) error {
 	encoded, err := json.Marshal(roles)
 	if err != nil {
 		return err
 	}
-	command, err := r.pool.Exec(ctx, `update users set roles = $2, updated_at = now() where id = $1`, id, encoded)
+	return r.update(ctx, `update users set roles = $2, updated_at = now() where id = $1`, id, encoded)
+}
+
+func (r *UserRepository) SetDisabled(ctx context.Context, id string, disabled bool) error {
+	return r.update(ctx, `update users set disabled = $2, updated_at = now() where id = $1`, id, disabled)
+}
+
+func (r *UserRepository) SetPasswordHash(ctx context.Context, id, hash string) error {
+	return r.update(ctx, `update users set password_hash = $2, updated_at = now() where id = $1`, id, hash)
+}
+
+func (r *UserRepository) update(ctx context.Context, statement, id string, value any) error {
+	command, err := r.pool.Exec(ctx, statement, id, value)
 	if err != nil {
 		return err
 	}
@@ -98,7 +168,7 @@ func (r *UserRepository) migrate(ctx context.Context) error {
 			created_at timestamptz not null,
 			updated_at timestamptz not null
 		)
-	`}
+	`, `alter table users add column if not exists disabled boolean not null default false`}
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement); err != nil {
 			return err

@@ -46,11 +46,12 @@ func userResponse(user domain.User, profile domain.UserProfile) map[string]any {
 	}
 }
 
-func (h *AuthHandler) Config(w stdhttp.ResponseWriter, _ *stdhttp.Request) {
-	config := h.service.Config()
+func (h *AuthHandler) Config(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	config := h.service.Config(r.Context())
 	writeJSON(w, stdhttp.StatusOK, map[string]any{
 		"provider":            config.Provider,
 		"registrationEnabled": config.RegistrationEnabled,
+		"setupRequired":       config.SetupRequired,
 		"aiEnabled":           h.config.AIEnabled,
 	})
 }

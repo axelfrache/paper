@@ -113,7 +113,8 @@ func (r *UserProfileRepository) DeleteAccount(ctx context.Context, userID, sessi
 			valid = true
 		}
 	}
-	if !valid {
+	// An empty sessionID is an administrator removing someone else's account.
+	if sessionID != "" && !valid {
 		return nil, domain.NewUnauthorizedError("The session is invalid or expired.")
 	}
 	if _, err := tx.Exec(ctx, `delete from auth_sessions where user_id=$1`, userID); err != nil {

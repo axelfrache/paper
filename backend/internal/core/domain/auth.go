@@ -13,9 +13,12 @@ type User struct {
 	Roles     []string
 }
 
+// AdminRole is the role that grants access to instance administration.
+const AdminRole = "paper-admin"
+
 func (u User) IsAdmin() bool {
 	for _, role := range u.Roles {
-		if role == "paper-admin" {
+		if role == AdminRole {
 			return true
 		}
 	}
@@ -35,8 +38,26 @@ type UserRecord struct {
 	Name         string
 	Roles        []string
 	PasswordHash string
+	Disabled     bool
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+// ManagedUser is a local account as an administrator sees it.
+type ManagedUser struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	IsAdmin   bool      `json:"isAdmin"`
+	Disabled  bool      `json:"disabled"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// AdminSettings are the instance settings an administrator can change.
+type AdminSettings struct {
+	RegistrationEnabled bool `json:"registrationEnabled"`
+	// RegistrationLocked is true when the environment fixes the value.
+	RegistrationLocked bool `json:"registrationLocked"`
 }
 
 type UserProfile struct {
@@ -71,6 +92,8 @@ type LoginResult struct {
 type AuthConfig struct {
 	Provider            string
 	RegistrationEnabled bool
+	// SetupRequired is true while a local instance has no account yet.
+	SetupRequired bool
 }
 
 type userContextKey struct{}
