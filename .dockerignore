@@ -1,13 +1,13 @@
-.git
-.env
+# The image only needs the two source trees the Dockerfile copies. Everything
+# else (local notes, scratch folders, editor config, .git, .env...) stays out of
+# the build context. Add a "!path" line here if the Dockerfile copies something new.
+*
+!backend
+!frontend
+
+# Build output and dependencies are produced inside the image.
 **/node_modules
 **/dist
 backend/bin
-ai-integration
-custom-navbar
-diagram
-diagramtype
-mail
-paperdiagrams
-systemicons
-update
+backend/coverage.out
+frontend/.vite
