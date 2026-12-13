@@ -33,7 +33,9 @@ type Config struct {
 	AuthCookieSecure      bool
 	AuthRegistration      bool
 	// AuthRegistrationFixed is true when AUTH_REGISTRATION_ENABLED is set, so the admin screen cannot change it.
-	AuthRegistrationFixed  bool
+	AuthRegistrationFixed bool
+	// AuthProviderSessionTTL is how long a sign-in through an OIDC provider added from the console lasts.
+	AuthProviderSessionTTL time.Duration
 	AuthLegacyOwner        string
 	AuthDevUserID          string
 	AuthDevEmail           string
@@ -94,6 +96,7 @@ func Load() Config {
 		AuthCookieSecure:       getBool("AUTH_COOKIE_SECURE", authProvider == "oidc"),
 		AuthRegistration:       getBool("AUTH_REGISTRATION_ENABLED", true),
 		AuthRegistrationFixed:  strings.TrimSpace(os.Getenv("AUTH_REGISTRATION_ENABLED")) != "",
+		AuthProviderSessionTTL: time.Duration(getInt("AUTH_PROVIDER_SESSION_HOURS", 24)) * time.Hour,
 		AuthLegacyOwner:        legacyOwner,
 		AuthDevUserID:          devUserID,
 		AuthDevEmail:           getEnv("AUTH_DEV_EMAIL", "developer@paper.local"),
