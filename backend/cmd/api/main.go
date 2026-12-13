@@ -228,7 +228,15 @@ func main() {
 		adminService.SetDirectory(federationRepo)
 		federation.SetAudit(audit)
 		authService.SetFederation(federation)
-		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService, Providers: federation}
+		invitationRepo, ierr := postgres.NewInvitationRepository(startupCtx, cfg.DatabaseURL)
+		if ierr != nil {
+			log.Fatalf("invitation database connection failed: %v", ierr)
+		}
+		defer invitationRepo.Close()
+		localAdmin = &httpadapter.LocalAdmin{
+			Admin: adminService, Setup: setupService, Providers: federation,
+			Invitations: service.NewInvitations(invitationRepo, localUsers, local),
+		}
 	}
 
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{

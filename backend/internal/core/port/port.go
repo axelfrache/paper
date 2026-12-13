@@ -266,6 +266,28 @@ type AuditRepository interface {
 	List(ctx context.Context, limit int) ([]domain.AuditEvent, error)
 }
 
+// InvitationRepository stores the invitation links administrators create.
+type InvitationRepository interface {
+	Create(ctx context.Context, invitation domain.Invitation) error
+	ListPending(ctx context.Context, now time.Time) ([]domain.Invitation, error)
+	Find(ctx context.Context, tokenHash string, now time.Time) (domain.Invitation, bool, error)
+	// Consume marks an unused, unexpired invitation used and returns it; false when there is none.
+	Consume(ctx context.Context, tokenHash string, now time.Time) (domain.Invitation, bool, error)
+	// Release makes a consumed invitation usable again.
+	Release(ctx context.Context, id string) error
+	Delete(ctx context.Context, id string) error
+}
+
+// InvitationService invites people with a link: administrators create and revoke
+// invitations, the invited person looks the link up and accepts it.
+type InvitationService interface {
+	Create(ctx context.Context, input domain.InvitationInput) (domain.InvitationLink, error)
+	List(ctx context.Context) ([]domain.InvitationView, error)
+	Revoke(ctx context.Context, id string) error
+	Lookup(ctx context.Context, token string) (domain.InvitationInfo, error)
+	Accept(ctx context.Context, token, email, name, password string) (domain.User, error)
+}
+
 // ProviderRepository stores the OIDC providers added from the admin screen.
 // The client secret travels sealed: the service seals and opens it.
 type ProviderRepository interface {

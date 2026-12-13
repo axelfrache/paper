@@ -4,6 +4,7 @@ import {
   Copy,
   Lock,
   KeyRound,
+  Mail,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -21,6 +22,7 @@ import {
   updateManagedUser,
 } from "../lib/api";
 import { copyText } from "../lib/copyText";
+import { AdminInviteDrawer } from "./AdminInviteDrawer";
 import { randomPassword } from "../lib/randomPassword";
 import type { ManagedUser } from "../types/auth";
 import type { AdminRunner } from "./adminShared";
@@ -60,6 +62,7 @@ export function AdminUsersPanel({
   const [pending, setPending] = useState<Pending | null>(null);
   const [password, setPassword] = useState("");
   const [adding, setAdding] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const [newUser, setNewUser] = useState(emptyNewUser);
   const [created, setCreated] = useState("");
   const [copied, setCopied] = useState(false);
@@ -157,6 +160,14 @@ export function AdminUsersPanel({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
+        <button
+          type="button"
+          className="ac-btn"
+          disabled={busy}
+          onClick={() => setInviting(true)}
+        >
+          <Mail size={15} strokeWidth={1.8} /> Invite
+        </button>
         <button
           type="button"
           className="ac-btn pri"
@@ -365,6 +376,9 @@ export function AdminUsersPanel({
         <span className="ac-grow" />
         Signed-in sessions end when an account is disabled.
       </footer>
+      {inviting ? (
+        <AdminInviteDrawer onClose={() => setInviting(false)} />
+      ) : null}
       {adding ? (
         <>
           <div className="ac-scrim" onClick={() => setAdding(false)} />

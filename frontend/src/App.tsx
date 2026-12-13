@@ -2,6 +2,7 @@ import { localClear, localDelete, localGet, localSet } from "./lib/localStore";
 import { loadWithCache } from "./lib/offline";
 import { useEffect, useRef, useState } from "react";
 import { onAccountDeleted } from "./lib/accountDeletion";
+import { InvitePage } from "./components/InvitePage";
 import { LoginPage } from "./components/LoginPage";
 import { SetupPage } from "./components/SetupPage";
 import {
@@ -126,6 +127,13 @@ export default function App() {
         </button>
       </div>
     );
+  }
+
+  const inviteToken = /^\/invite\/([^/]+)\/?$/.exec(
+    window.location.pathname,
+  )?.[1];
+  if (inviteToken && config.provider === "local") {
+    return <InvitePage token={decodeURIComponent(inviteToken)} theme={theme} />;
   }
 
   if (!user && config.setupRequired) {
