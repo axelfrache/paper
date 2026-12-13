@@ -6618,3 +6618,29 @@ span.account-avatar-lg {
   flex: none;
   padding: 12px 16px;
 }
+
+.admin-notice {
+  flex: none;
+  margin: 10px 16px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: var(--muted-strong);
+  background: var(--hover);
+  font-size: 12px;
+}
+
+.admin-add {
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.admin-add button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-new-user {
+  flex: none;
+  border-bottom: 1px solid var(--line-soft);
+}

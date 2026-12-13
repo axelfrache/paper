@@ -71,6 +71,14 @@ type ManagedUser struct {
 	CreatedAt         time.Time `json:"createdAt"`
 }
 
+// NewUserInput is an account an administrator creates by hand.
+type NewUserInput struct {
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+	Admin    bool   `json:"admin"`
+}
+
 // AdminSettings are the instance settings an administrator can change.
 type AdminSettings struct {
 	RegistrationEnabled bool `json:"registrationEnabled"`

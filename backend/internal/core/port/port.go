@@ -152,6 +152,7 @@ type SettingsRepository interface {
 // AdminService manages the accounts and settings of a local instance.
 type AdminService interface {
 	ListUsers(ctx context.Context) ([]domain.ManagedUser, error)
+	CreateUser(ctx context.Context, input domain.NewUserInput) (domain.ManagedUser, error)
 	SetAdmin(ctx context.Context, id string, admin bool) error
 	SetDisabled(ctx context.Context, id string, disabled bool) error
 	ResetPassword(ctx context.Context, id, password string) error
