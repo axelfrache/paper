@@ -144,6 +144,10 @@ pnpm run build && pnpm run test && pnpm run format:check
 
 Use `gofmt -w .` or `pnpm run format` to format code. CI runs the same checks.
 
+### Releases
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `docs`...): the release notes are generated from them. Bump `frontend/package.json` on `main`, then run the **Create Release** workflow with the new version (`0.5.0`, without the `v`). Tick `dry_run` first to preview the notes in the run summary without creating anything. The workflow tags `main`, publishes the release, and triggers CI on the tag to build the Docker image and attach the binaries.
+
 The folder storage integration test requires `PAPER_FOLDER_TEST_DATABASE_URL` pointing to a **disposable PostgreSQL database**: it recreates the notes, images, and folders tables.
 
 ## License
