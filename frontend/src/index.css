@@ -8028,3 +8028,39 @@ span.account-avatar-lg {
 a.su-go {
   text-decoration: none;
 }
+
+.ac-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ac-check input {
+  flex: none;
+}
+
+.ac-inline .ac-check {
+  flex-basis: 100%;
+  color: var(--muted-strong);
+}
+
+.su-out {
+  display: flex;
+  width: 100%;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12.5px;
+}
+
+.su-out:hover {
+  color: var(--text);
+  background: var(--hover);
+}

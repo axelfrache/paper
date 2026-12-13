@@ -29,7 +29,13 @@ import type { AdminRunner } from "./adminShared";
 
 type Pending = { id: string; kind: "password" | "delete" };
 
-const emptyNewUser = { email: "", name: "", password: "", admin: false };
+const emptyNewUser = {
+  email: "",
+  name: "",
+  password: "",
+  admin: false,
+  mustChangePassword: true,
+};
 
 function initials(user: ManagedUser) {
   const source = (user.name || user.email).trim();
@@ -61,6 +67,7 @@ export function AdminUsersPanel({
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [password, setPassword] = useState("");
+  const [resetMust, setResetMust] = useState(true);
   const [adding, setAdding] = useState(false);
   const [inviting, setInviting] = useState(false);
   const [newUser, setNewUser] = useState(emptyNewUser);
@@ -121,7 +128,7 @@ export function AdminUsersPanel({
   const submitPassword = (event: FormEvent<HTMLFormElement>, id: string) => {
     event.preventDefault();
     void run(
-      () => resetManagedUserPassword(id, password),
+      () => resetManagedUserPassword(id, password, resetMust),
       () => {
         setPending(null);
         setPassword("");
@@ -215,6 +222,11 @@ export function AdminUsersPanel({
                       {user.name || user.email}
                       {self ? (
                         <span className="ac-badge quiet">You</span>
+                      ) : null}
+                      {user.mustChangePassword ? (
+                        <span className="ac-badge quiet">
+                          Temporary password
+                        </span>
                       ) : null}
                     </div>
                     <div className="ac-em">{user.email}</div>
@@ -344,6 +356,14 @@ export function AdminUsersPanel({
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                   />
+                  <label className="ac-check">
+                    <input
+                      type="checkbox"
+                      checked={resetMust}
+                      onChange={(event) => setResetMust(event.target.checked)}
+                    />
+                    <span>Ask them to choose a new one at next sign-in</span>
+                  </label>
                   <button type="submit" className="ac-btn sm" disabled={busy}>
                     Set password
                   </button>
@@ -483,6 +503,21 @@ export function AdminUsersPanel({
                     <span>Manages users and sign-in</span>
                   </label>
                 </fieldset>
+                <label className="ac-check">
+                  <input
+                    type="checkbox"
+                    checked={newUser.mustChangePassword}
+                    onChange={(event) =>
+                      setNewUser({
+                        ...newUser,
+                        mustChangePassword: event.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    Ask them to choose their own password at first sign-in
+                  </span>
+                </label>
                 <p className="ac-note">
                   Send them this password yourself. It is not shown again after
                   you create the account.

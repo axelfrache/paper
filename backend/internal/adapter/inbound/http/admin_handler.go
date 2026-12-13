@@ -86,13 +86,14 @@ func (h *AdminHandler) UpdateUser(w stdhttp.ResponseWriter, r *stdhttp.Request) 
 
 func (h *AdminHandler) ResetPassword(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 	var dto struct {
-		Password string `json:"password"`
+		Password   string `json:"password"`
+		MustChange bool   `json:"mustChange"`
 	}
 	if err := decodeJSON(w, r, &dto); err != nil {
 		writeError(w, err)
 		return
 	}
-	if err := h.admin.ResetPassword(r.Context(), r.PathValue("id"), dto.Password); err != nil {
+	if err := h.admin.ResetPassword(r.Context(), r.PathValue("id"), dto.Password, dto.MustChange); err != nil {
 		writeError(w, err)
 		return
 	}

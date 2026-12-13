@@ -104,3 +104,65 @@ func TestAccountWithoutPasswordCannotChangeOne(t *testing.T) {
 	}
 	_ = service
 }
+
+func TestAccountMustChangeItsPasswordUntilItDoes(t *testing.T) {
+	f := newAdminFixture(AdminConfig{})
+	admin := f.register(t, "admin@example.com")
+	ctx := asUser(admin, true)
+	if err := f.admin.SetAdmin(ctx, admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	created, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "new@example.com", Password: "provisional-1", MustChangePassword: true})
+	if err != nil || !created.MustChangePassword {
+		t.Fatalf("the flag was not set on creation: %#v, %v", created, err)
+	}
+	plain, err := f.admin.CreateUser(ctx, domain.NewUserInput{Email: "plain@example.com", Password: "provisional-1"})
+	if err != nil || plain.MustChangePassword {
+		t.Fatalf("the flag is set although it was not asked for: %#v, %v", plain, err)
+	}
+
+	service, err := NewCredentialAuth("local", f.local, f.sessions, AuthConfig{Secret: "test-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := service.LoginWithPassword(context.Background(), "new@example.com", "provisional-1", "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := signedIn(t, service, login.SessionToken)
+	if user, _ := domain.UserFromContext(here); !user.MustChangePassword {
+		t.Fatal("the session does not carry the requirement")
+	}
+
+	if err := service.ChangePassword(here, "provisional-1", "chosen-by-me-1"); err != nil {
+		t.Fatal(err)
+	}
+	after := signedIn(t, service, login.SessionToken)
+	if user, _ := domain.UserFromContext(after); user.MustChangePassword {
+		t.Fatal("the requirement stays after the person chose a password")
+	}
+}
+
+func TestResetPasswordCanRequireAChangeOrClearIt(t *testing.T) {
+	f := newAdminFixture(AdminConfig{})
+	admin := f.register(t, "admin@example.com")
+	member := f.register(t, "member@example.com")
+	ctx := asUser(admin, true)
+	if err := f.admin.SetAdmin(ctx, admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.admin.ResetPassword(ctx, member.ID, "temporary-pass-1", true); err != nil {
+		t.Fatal(err)
+	}
+	record, _ := f.users.GetByID(context.Background(), member.ID)
+	if !record.MustChangePassword {
+		t.Fatal("the reset did not require a change")
+	}
+	if err := f.admin.ResetPassword(ctx, member.ID, "temporary-pass-2", false); err != nil {
+		t.Fatal(err)
+	}
+	record, _ = f.users.GetByID(context.Background(), member.ID)
+	if record.MustChangePassword {
+		t.Fatal("a reset without the requirement left it set")
+	}
+}

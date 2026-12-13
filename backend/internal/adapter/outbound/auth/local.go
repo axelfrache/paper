@@ -118,7 +118,11 @@ func (l *Local) ChangePassword(ctx context.Context, id, current, next string) er
 	if current == next {
 		return domain.NewInvalidError("The new password must be different from the current one.")
 	}
-	return l.SetPassword(ctx, id, next)
+	if err := l.SetPassword(ctx, id, next); err != nil {
+		return err
+	}
+	// The person chose this password themselves: nothing left to require.
+	return l.users.SetMustChangePassword(ctx, id, false)
 }
 
 func (l *Local) CreateFirstAdmin(ctx context.Context, email, name, password string) (domain.User, error) {
@@ -210,7 +214,7 @@ func (l *Local) EnsureAdmin(ctx context.Context, email, name, password string) (
 const adminRole = domain.AdminRole
 
 func userFromRecord(record domain.UserRecord) domain.User {
-	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.EffectiveRoles(), HasPassword: record.PasswordHash != ""}
+	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.EffectiveRoles(), HasPassword: record.PasswordHash != "", MustChangePassword: record.MustChangePassword}
 }
 
 func normalizeEmail(email string) (string, error) {
