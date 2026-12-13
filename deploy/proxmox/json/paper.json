@@ -1,0 +1,45 @@
+{
+  "name": "Paper",
+  "slug": "paper",
+  "categories": [0],
+  "date_created": "2026-12-13",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/axelfrache/paper#readme",
+  "website": "https://github.com/axelfrache/paper",
+  "repository": "https://github.com/axelfrache/paper",
+  "architectures": ["amd64", "arm64"],
+  "platforms": ["pve"],
+  "logo": "https://raw.githubusercontent.com/axelfrache/paper/main/frontend/public/paper-appicon.svg",
+  "description": "Paper is a self-hosted notes app with a WYSIWYG Markdown editor, editable diagrams, live collaboration on shared notes and optional AI assistance. It works offline in the browser and signs people in with local accounts or any OpenID Connect provider.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/paper.sh",
+      "config_path": "/opt/paper/.env",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "On first run, open the page and create the administrator with the setup token printed in the log: journalctl -u paper | grep 'setup token'.",
+      "type": "info"
+    },
+    {
+      "text": "Behind a reverse proxy over HTTPS, set AUTH_PUBLIC_URL, ALLOWED_ORIGINS and AUTH_COOKIE_SECURE=true in /opt/paper/.env, then restart the paper service.",
+      "type": "info"
+    }
+  ]
+}
