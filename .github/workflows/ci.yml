@@ -147,6 +147,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }}
           cache-from: type=gha,scope=paper
           cache-to: type=gha,mode=max,scope=paper
 
@@ -198,6 +200,7 @@ jobs:
           mkdir -p dist
           for arch in amd64 arm64; do
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 \
+              PAPER_VERSION="$GITHUB_REF_NAME" \
               PAPER_OUTPUT="$GITHUB_WORKSPACE/dist/paper-linux-$arch" \
               ./scripts/build-standalone.sh
           done

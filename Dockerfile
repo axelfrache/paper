@@ -20,7 +20,10 @@ RUN go mod download
 
 COPY backend/ ./
 COPY --from=frontend-build /src/frontend/dist ./internal/adapter/inbound/http/web/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -o /out/paper-api ./cmd/api
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -ldflags "-X github.com/axelfrache/paper/backend/internal/buildinfo.Version=${VERSION}" \
+    -o /out/paper-api ./cmd/api
 
 FROM alpine:3.22
 

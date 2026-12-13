@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	stdhttp "net/http"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/linkpreview"
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/postgres"
 	s3adapter "github.com/axelfrache/paper/backend/internal/adapter/outbound/s3"
+	"github.com/axelfrache/paper/backend/internal/buildinfo"
 	"github.com/axelfrache/paper/backend/internal/config"
 	"github.com/axelfrache/paper/backend/internal/core/domain"
 	"github.com/axelfrache/paper/backend/internal/core/port"
@@ -24,6 +26,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(buildinfo.String())
+		return
+	}
+	log.Printf("Paper %s", buildinfo.String())
+
 	cfg := config.Load()
 
 	if cfg.AIProvider == "ai-gateway" && cfg.AIAPIKey == "" {
