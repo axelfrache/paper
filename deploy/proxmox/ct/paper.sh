@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
+_CS_DEFAULT_URL="https://raw.githubusercontent.com/community-scripts/DevScripts/main"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Copyright (c) 2021-2026 community-scripts ORG
-# Author: axelfrache
+# Author: axelfrache (axelfrache)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/axelfrache/paper
-
-# DRAFT: not run on a Proxmox host yet. See ../README.md.
 
 APP="Paper"
 var_tags="${var_tags:-notes;productivity}"
@@ -36,21 +35,7 @@ function update_script() {
     systemctl stop paper
     msg_ok "Stopped Service"
 
-    msg_info "Updating ${APP}"
-    ARCH="$(dpkg --print-architecture)"
-    BASE="https://github.com/axelfrache/paper/releases/latest/download"
-    WORK="$(mktemp -d)"
-    curl -fsSL -o "${WORK}/paper-linux-${ARCH}" "${BASE}/paper-linux-${ARCH}"
-    curl -fsSL -o "${WORK}/sha256sums.txt" "${BASE}/sha256sums.txt"
-    if (cd "$WORK" && grep " paper-linux-${ARCH}\$" sha256sums.txt | sha256sum -c --quiet -); then
-      # The configuration in /opt/paper/.env and the data are left alone.
-      cp -p /opt/paper/paper /opt/paper/paper.previous
-      install -m 0755 "${WORK}/paper-linux-${ARCH}" /opt/paper/paper
-      msg_ok "Updated ${APP}"
-    else
-      msg_error "The download does not match its checksum, keeping the current version"
-    fi
-    rm -rf "$WORK"
+    fetch_and_deploy_gh_release "paper" "axelfrache/paper" "singlefile" "latest" "/opt/paper" "paper-linux-$(arch_resolve)"
 
     msg_info "Starting Service"
     systemctl start paper
@@ -66,5 +51,5 @@ description
 
 msg_ok "Completed successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW}Open it and create the administrator with the setup token saved in /root/paper.creds inside the container:${CL}"
+echo -e "${INFO}${YW}Open it and create the administrator with the setup token from: journalctl -u paper | grep 'setup token'${CL}"
 echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"

@@ -76,7 +76,7 @@ Conversations stay in memory until reload and responses do not stream.
 
 ### Install on a Debian machine
 
-[`scripts/install-paper.sh`](scripts/install-paper.sh) installs PostgreSQL, the release binary and a systemd service on Debian or Ubuntu (a Proxmox container, a VM, a VPS), with `AUTH_PROVIDER=local` and a generated secret. The configuration goes to `/opt/paper/.env`, readable by root only, and `install-paper.sh update` replaces the binary without touching it. A draft Proxmox helper script is in [`deploy/proxmox`](deploy/proxmox).
+[`scripts/install-paper.sh`](scripts/install-paper.sh) installs PostgreSQL, the release binary and a systemd service on Debian or Ubuntu (a Proxmox container, a VM, a VPS), with `AUTH_PROVIDER=local` and a generated secret. The configuration goes to `/opt/paper/.env`, readable by root only, and `install-paper.sh update` replaces the binary without touching it. The files for a Proxmox helper script are in [`deploy/proxmox`](deploy/proxmox).
 
 ### S3 image storage
 

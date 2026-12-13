@@ -1,39 +1,45 @@
-# Proxmox helper script (draft)
+# Proxmox helper script (community-scripts)
 
-`ct/paper.sh` and `install/paper-install.sh` follow the layout of the
-[community-scripts](https://github.com/community-scripts) helper scripts, so Paper can be
-proposed there. They create a Debian LXC container with PostgreSQL and the Paper release
-binary, run as a systemd service.
+`ct/paper.sh`, `install/paper-install.sh` and `json/paper.json` are written for the
+[community-scripts](https://community-scripts.org/docs) project, following its coding
+rules: its release, PostgreSQL and update helpers, no custom downloads, no service user,
+secrets generated at install time and kept in the app's own `.env`.
 
-## Status
+They have **not been run through the community-scripts framework yet**. The steps they
+replace were tested on a real Proxmox host with [`scripts/install-paper.sh`](../../scripts/install-paper.sh),
+which stays the way to install Paper on a Debian machine today.
 
-These two files have **not been run on a Proxmox host**. Their steps (PostgreSQL role and
-database, checksum-verified binary, `.env` in `600`, setup token, update that keeps the
-configuration) are the ones of [`scripts/install-paper.sh`](../../scripts/install-paper.sh),
-which was tested in a Debian 13 container. What is not covered is the community-scripts
-plumbing: `build.func`, the helper functions and the container creation. Only functions
-seen in current community-scripts scripts are used (`check_for_gh_release`, `msg_info`,
-`update_os`, `motd_ssh`, `customize`, `cleanup_lxc`...); the project's helpers for GitHub
-releases and PostgreSQL were not used because their current signatures could not be checked.
+## Before proposing it
 
-## How it behaves, following the other helper scripts
+The project's pull request template requires, for every new app: **at least 6 months old,
+actively maintained, 1,000+ GitHub stars, official release tarballs**, and warns that not
+all scripts are accepted. Requests below those thresholds need a written justification and a
+maintainer decision. Paper was created in November 2026, so it does not meet them yet.
+Check the current wording before submitting.
 
-- No administrator is asked for during install. The first person to open the page creates
-  the administrator in a setup screen, with a one-time token the install saves in
-  `/root/paper.creds` (it is also in `journalctl -u paper`).
-- Configuration is `/opt/paper/.env`, readable by root only and loaded by systemd. Updates
-  replace `/opt/paper/paper` and never touch the `.env` or `/opt/paper/data`. The previous
-  binary stays as `/opt/paper/paper.previous`.
-- Sign-in providers such as Keycloak are added afterwards from the admin screen
-  (Account, Sign-in providers), not at install time.
-- Behind a reverse proxy over HTTPS, set `AUTH_PUBLIC_URL`, `ALLOWED_ORIGINS` and
-  `AUTH_COOKIE_SECURE=true` in `/opt/paper/.env`, then `systemctl restart paper`.
+## Test it from a fork
 
-## Before submitting
+1. Fork `community-scripts/DevScripts` (new scripts start there, not in ProxmoxVE), clone it
+   and create a branch.
+2. Copy `ct/paper.sh`, `install/paper-install.sh` and `json/paper.json` into the same paths.
+3. Push the branch, then on the Proxmox host:
 
-- Cut a Paper release that includes the first-run setup (v0.5.0 or later). With v0.4.0 the
-  install would give an instance without an administrator.
-- Run both scripts on a real Proxmox host, as the unprivileged container they create.
-- Follow the current contribution guide of community-scripts. New scripts start in their
-  development repository (DevScripts, formerly ProxmoxVED), with the metadata JSON the
-  project asks for, and move to the main repository after testing.
+```bash
+export COMMUNITY_SCRIPTS_URL=https://raw.githubusercontent.com/<you>/DevScripts/<branch>
+bash -c "$(curl -fsSL "$COMMUNITY_SCRIPTS_URL/ct/paper.sh")"
+```
+
+Both lines are needed. Nothing in the scripts has to be edited to point at the fork.
+
+## What to check on the first real run
+
+- `setup_postgresql_db` creates the `paper` role with enough rights on its database for Paper
+  to create its tables (`PG_DB_SCHEMA_PERMS` is set for that). If the service fails at start,
+  `journalctl -u paper` shows a permission error on the schema.
+- `fetch_and_deploy_gh_release ... singlefile` leaves the binary at `/opt/paper/paper` and
+  executable, and `arch_resolve` picks `amd64` or `arm64` to match the release assets.
+- The service starts, the page answers on port 8080 and `journalctl -u paper` shows the setup token.
+- The `update` command run right after the install reports nothing to do, and updates
+  cleanly after a new release.
+- The metadata JSON: the category id (0 is Miscellaneous, pick the closest one in the
+  project's list), the `notes` format and `date_created` (set it to the submission date).
