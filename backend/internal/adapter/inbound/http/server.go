@@ -81,6 +81,14 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 		mux.Handle("GET /api/admin/settings", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.Settings)))
 		mux.Handle("PUT /api/admin/settings", requireAuth(auth, stdhttp.HandlerFunc(adminHandler.UpdateSettings), true))
 	}
+	if local != nil && local.Invitations != nil {
+		invitationHandler := &InvitationHandler{invitations: local.Invitations}
+		mux.Handle("POST /api/admin/invitations", requireAuth(auth, stdhttp.HandlerFunc(invitationHandler.Create), true))
+		mux.Handle("GET /api/admin/invitations", requireAuth(auth, stdhttp.HandlerFunc(invitationHandler.List)))
+		mux.Handle("DELETE /api/admin/invitations/{id}", requireAuth(auth, stdhttp.HandlerFunc(invitationHandler.Revoke), true))
+		mux.Handle("GET /api/invitations/{token}", rateLimit(authLimiter, clientIP, stdhttp.HandlerFunc(invitationHandler.Lookup)))
+		mux.Handle("POST /api/invitations/{token}/accept", rateLimit(authLimiter, clientIP, stdhttp.HandlerFunc(authHandler.AcceptInvitation(local.Invitations))))
+	}
 	if local != nil && local.Providers != nil {
 		providerHandler := &ProviderHandler{providers: local.Providers}
 		mux.Handle("GET /api/admin/providers", requireAuth(auth, stdhttp.HandlerFunc(providerHandler.List)))

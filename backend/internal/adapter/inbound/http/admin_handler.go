@@ -10,9 +10,10 @@ import (
 
 // LocalAdmin groups the services that only exist on an instance with local accounts.
 type LocalAdmin struct {
-	Admin     port.AdminService
-	Setup     port.SetupService
-	Providers port.ProviderAdminService
+	Admin       port.AdminService
+	Setup       port.SetupService
+	Providers   port.ProviderAdminService
+	Invitations port.InvitationService
 }
 
 type AdminHandler struct {

@@ -85,6 +85,9 @@ const api = vi.hoisted(() => ({
   deleteAuthProvider: vi.fn(),
   checkAuthProvider: vi.fn(),
   listAuditEvents: vi.fn(),
+  createInvitation: vi.fn(),
+  listInvitations: vi.fn(),
+  revokeInvitation: vi.fn(),
 }));
 vi.mock("../lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api")>()),
@@ -125,6 +128,8 @@ beforeEach(() => {
     registrationLocked: false,
   });
   api.listAuditEvents.mockResolvedValue([]);
+  api.listInvitations.mockResolvedValue([]);
+  api.revokeInvitation.mockResolvedValue(undefined);
   api.checkAuthProvider.mockResolvedValue({
     authorizationEndpoint: "https://id.example/auth",
     tokenEndpoint: "https://id.example/token",
@@ -516,6 +521,87 @@ describe("Administration, activity", () => {
     await click(button(host, "Refresh"));
     expect(host.querySelector("[role=alert]")?.textContent).toContain(
       "Not allowed.",
+    );
+  });
+});
+
+describe("Administration, invitations", () => {
+  it("creates a link, shows it once and lists the pending invitation", async () => {
+    api.createInvitation.mockResolvedValue({
+      token: "secret-token",
+      invitation: {
+        id: "i1",
+        email: "dave@example.com",
+        admin: false,
+        createdBy: "admin@example.com",
+        createdAt: "2026-12-13T10:00:00Z",
+        expiresAt: "2026-12-20T10:00:00Z",
+      },
+    });
+    const host = await mount();
+    await click(button(host, "Invite"));
+    const drawer = host.querySelector(".invite")!;
+    type(
+      drawer.querySelector<HTMLInputElement>("input[type=email]")!,
+      " dave@example.com ",
+    );
+    await act(async () => {
+      drawer
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(api.createInvitation).toHaveBeenCalledWith({
+      email: "dave@example.com",
+      admin: false,
+    });
+    const link = drawer.querySelector<HTMLInputElement>(
+      "[aria-label='Invitation link']",
+    )!;
+    expect(link.value).toContain("/invite/secret-token");
+    expect(drawer.textContent).toContain("not shown again");
+  });
+
+  it("lists pending invitations and revokes one", async () => {
+    api.listInvitations.mockResolvedValue([
+      {
+        id: "i1",
+        email: "",
+        admin: true,
+        createdBy: "admin@example.com",
+        createdAt: "2026-12-13T10:00:00Z",
+        expiresAt: "2026-12-20T10:00:00Z",
+      },
+    ]);
+    const host = await mount();
+    await click(button(host, "Invite"));
+    expect(host.querySelector(".ac-pending")?.textContent).toContain(
+      "Anyone with the link",
+    );
+    expect(host.querySelector(".ac-pending")?.textContent).toContain(
+      "Administrator",
+    );
+    await click(button(host.querySelector(".ac-pending")!, "Revoke"));
+    expect(api.revokeInvitation).toHaveBeenCalledWith("i1");
+  });
+
+  it("shows the server's refusal", async () => {
+    api.createInvitation.mockRejectedValue(
+      new APIError("An account with this email already exists.", 400),
+    );
+    const host = await mount();
+    await click(button(host, "Invite"));
+    const drawer = host.querySelector(".invite")!;
+    await act(async () => {
+      drawer
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(host.querySelector(".invite [role=alert]")?.textContent).toContain(
+      "already exists",
     );
   });
 });

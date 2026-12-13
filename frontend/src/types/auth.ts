@@ -73,3 +73,16 @@ export type AuditEvent = {
   target: string;
   detail: string;
 };
+
+export type InvitationView = {
+  id: string;
+  email: string;
+  admin: boolean;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export type InvitationLink = { invitation: InvitationView; token: string };
+
+export type InvitationInfo = { email: string; expiresAt: string };

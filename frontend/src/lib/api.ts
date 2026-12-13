@@ -19,6 +19,9 @@ import type {
   AuthProviderView,
   AuditEvent,
   AuthUser,
+  InvitationInfo,
+  InvitationLink,
+  InvitationView,
   ManagedUser,
 } from "../types/auth";
 
@@ -210,6 +213,39 @@ export function changePassword(currentPassword: string, newPassword: string) {
 
 export function listAuditEvents(limit = 100) {
   return request<AuditEvent[]>(`/api/admin/audit?limit=${limit}`);
+}
+
+export function createInvitation(input: { email: string; admin: boolean }) {
+  return request<InvitationLink>("/api/admin/invitations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listInvitations() {
+  return request<InvitationView[]>("/api/admin/invitations");
+}
+
+export function revokeInvitation(id: string) {
+  return request<void>(`/api/admin/invitations/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function lookupInvitation(token: string) {
+  return request<InvitationInfo>(
+    `/api/invitations/${encodeURIComponent(token)}`,
+  );
+}
+
+export function acceptInvitation(
+  token: string,
+  input: { email: string; name: string; password: string },
+) {
+  return request<{ redirectTo: string }>(
+    `/api/invitations/${encodeURIComponent(token)}/accept`,
+    { method: "POST", body: JSON.stringify(input) },
+  );
 }
 
 export function logout() {
