@@ -104,6 +104,8 @@ type AuthService interface {
 	RegisterWithPassword(ctx context.Context, email, name, password, returnTo string) (domain.LoginResult, error)
 	// StartSession signs in a user already authenticated by other means, such as first-run setup.
 	StartSession(ctx context.Context, user domain.User, returnTo string) (domain.LoginResult, error)
+	// ChangePassword lets the signed-in account replace its own password and ends its other sessions.
+	ChangePassword(ctx context.Context, current, next string) error
 	BeginFederatedLogin(ctx context.Context, providerID, returnTo string) (domain.LoginStart, error)
 	HoldSession(ctx context.Context, sessionToken string, write bool) (func(), error)
 	Authenticate(ctx context.Context, sessionToken string) (domain.User, error)
@@ -125,6 +127,8 @@ type CredentialProvider interface {
 	Lookup(ctx context.Context, id string) (domain.User, error)
 	// SetPassword replaces the password of an account.
 	SetPassword(ctx context.Context, id, password string) error
+	// ChangePassword replaces the password after checking the current one.
+	ChangePassword(ctx context.Context, id, current, next string) error
 	// CreateFirstAdmin creates an administrator only while no account exists.
 	CreateFirstAdmin(ctx context.Context, email, name, password string) (domain.User, error)
 }
@@ -193,6 +197,8 @@ type SessionRepository interface {
 	Delete(ctx context.Context, id string) error
 	// DeleteByUser signs an account out of every device.
 	DeleteByUser(ctx context.Context, userID string) error
+	// DeleteOthers signs an account out of every device but the one that holds keepID.
+	DeleteOthers(ctx context.Context, userID, keepID string) error
 }
 
 // LiveEvent is a realtime change fanned out to every replica.

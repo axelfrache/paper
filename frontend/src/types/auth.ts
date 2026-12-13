@@ -14,6 +14,8 @@ export type AuthUser = {
   name: string;
   roles: string[];
   isAdmin: boolean;
+  /** False for an account that only signs in through a provider. */
+  hasPassword?: boolean;
   avatarUrl: string | null;
 };
 
