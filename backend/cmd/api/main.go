@@ -310,11 +310,17 @@ func runAdminCommand(cfg config.Config, args []string) int {
 		return 1
 	}
 	defer users.Close()
+	sessions, err := postgres.NewSessionRepository(ctx, cfg.DatabaseURL)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "database connection failed: %v\n", err)
+		return 1
+	}
+	defer sessions.Close()
 	password := newSetupToken()
-	if err := authadapter.NewLocal(users).Recover(ctx, args[1], password); err != nil {
+	if err := recoverAccess(ctx, authadapter.NewLocal(users), sessions, args[1], password); err != nil {
 		fmt.Fprintf(os.Stderr, "recover failed: %v\n", err)
 		return 1
 	}
-	fmt.Printf("%s is an enabled administrator again.\nNew password: %s\nChange it after signing in.\n", args[1], password)
+	fmt.Printf("%s is an enabled administrator again, signed out everywhere.\nNew password: %s\nChange it after signing in.\n", args[1], password)
 	return 0
 }

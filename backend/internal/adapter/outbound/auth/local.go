@@ -153,27 +153,28 @@ func (l *Local) CreateFirstAdmin(ctx context.Context, email, name, password stri
 	return userFromRecord(record), nil
 }
 
-// Recover makes an account an enabled administrator again with a new password.
-// It is the way back in when every administrator is locked out.
-func (l *Local) Recover(ctx context.Context, email, password string) error {
+// Recover makes an account an enabled administrator again with a new password
+// and returns its id. It is the way back in when every administrator is locked
+// out; the caller ends the account's open sessions.
+func (l *Local) Recover(ctx context.Context, email, password string) (string, error) {
 	normalizedEmail, err := normalizeEmail(email)
 	if err != nil {
-		return err
+		return "", err
 	}
 	record, err := l.users.GetByEmail(ctx, normalizedEmail)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := l.SetPassword(ctx, record.ID, password); err != nil {
-		return err
+		return "", err
 	}
 	if err := l.users.SetDisabled(ctx, record.ID, false); err != nil {
-		return err
+		return "", err
 	}
 	if hasRole(record.Roles, adminRole) {
-		return nil
+		return record.ID, nil
 	}
-	return l.users.SetRoles(ctx, record.ID, append(append([]string{}, record.Roles...), adminRole))
+	return record.ID, l.users.SetRoles(ctx, record.ID, append(append([]string{}, record.Roles...), adminRole))
 }
 
 func (l *Local) EnsureAdmin(ctx context.Context, email, name, password string) (domain.User, error) {
