@@ -260,11 +260,17 @@ func (s *Auth) completeFederated(ctx context.Context, login loginState, code str
 	if s.federation == nil {
 		return domain.LoginResult{}, domain.NewInvalidError("External sign-in is not enabled.")
 	}
-	user, err := s.federation.Complete(ctx, login.ProviderID, code, login.Verifier, login.Nonce)
+	user, idToken, err := s.federation.Complete(ctx, login.ProviderID, code, login.Verifier, login.Nonce)
 	if err != nil {
 		return domain.LoginResult{}, err
 	}
-	return s.passwordSession(ctx, user, login.ReturnTo)
+	// The sealed token lets logout end the session at the provider too. It is
+	// never used to refresh anything: the account is read again at each request.
+	sessionToken, err := s.createSession(ctx, user, domain.IdentityTokens{ProviderID: login.ProviderID, IDToken: idToken})
+	if err != nil {
+		return domain.LoginResult{}, err
+	}
+	return domain.LoginResult{SessionToken: sessionToken, ReturnTo: login.ReturnTo, User: user}, nil
 }
 
 func (s *Auth) LoginWithPassword(ctx context.Context, email, password, returnTo string) (domain.LoginResult, error) {
@@ -352,7 +358,7 @@ func (s *Auth) Authenticate(ctx context.Context, sessionToken string) (domain.Us
 		_ = s.sessions.Delete(ctx, session.ID)
 		return domain.User{}, domain.NewUnauthorizedError("The session is invalid or expired.")
 	}
-	if session.TokenEnvelope == "" {
+	if session.TokenEnvelope == "" || s.credentials != nil {
 		if s.credentials != nil {
 			// Local sessions copy the account at login: read it again so role
 			// changes apply at once and a disabled or deleted account is cut off.
@@ -410,6 +416,13 @@ func (s *Auth) Logout(ctx context.Context, sessionToken string) (string, error) 
 	}
 	if err := s.sessions.Delete(ctx, id); err != nil {
 		return "", err
+	}
+	if session.TokenEnvelope != "" && s.federation != nil {
+		var tokens domain.IdentityTokens
+		if err := s.open(session.TokenEnvelope, &tokens); err == nil && tokens.ProviderID != "" {
+			return s.federation.LogoutURL(ctx, tokens.ProviderID, tokens.IDToken, redirect), nil
+		}
+		return redirect, nil
 	}
 	if session.TokenEnvelope == "" || s.provider == nil {
 		return redirect, nil

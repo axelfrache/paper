@@ -20,9 +20,10 @@ func NewOIDCConnector() *OIDCConnector {
 }
 
 type providerClient struct {
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	provider domain.AuthProvider
+	oauth     oauth2.Config
+	verifier  *oidc.IDTokenVerifier
+	provider  domain.AuthProvider
+	logoutURL string
 }
 
 func validIssuer(raw string) (string, error) {
@@ -56,6 +57,10 @@ func (OIDCConnector) Connect(ctx context.Context, p domain.AuthProvider, redirec
 	if err != nil {
 		return nil, fmt.Errorf("discover oidc provider: %w", err)
 	}
+	var metadata providerMetadata
+	if err := provider.Claims(&metadata); err != nil {
+		return nil, fmt.Errorf("read oidc provider metadata: %w", err)
+	}
 	scopes := p.Scopes
 	if len(scopes) == 0 {
 		scopes = []string{oidc.ScopeOpenID, "profile", "email"}
@@ -68,8 +73,9 @@ func (OIDCConnector) Connect(ctx context.Context, p domain.AuthProvider, redirec
 			RedirectURL:  redirectURL,
 			Scopes:       scopes,
 		},
-		verifier: provider.Verifier(&oidc.Config{ClientID: p.ClientID}),
-		provider: p,
+		verifier:  provider.Verifier(&oidc.Config{ClientID: p.ClientID}),
+		provider:  p,
+		logoutURL: metadata.EndSessionEndpoint,
 	}, nil
 }
 
@@ -108,11 +114,33 @@ func (c *providerClient) Exchange(ctx context.Context, code, verifier, nonce str
 	verified, _ := claims["email_verified"].(bool)
 	return domain.ProviderIdentity{
 		Subject:       idToken.Subject,
+		IDToken:       raw,
 		Email:         strings.ToLower(strings.TrimSpace(claimString(claims, "email"))),
 		EmailVerified: verified,
 		Name:          strings.TrimSpace(name),
 		Roles:         claimStrings(claims, c.provider.RoleClaim),
 	}, nil
+}
+
+// LogoutURL builds the provider's end-session request with the ID token as the hint.
+func (c *providerClient) LogoutURL(idToken, returnTo string) string {
+	if c.logoutURL == "" {
+		return returnTo
+	}
+	endpoint, err := url.Parse(c.logoutURL)
+	if err != nil {
+		return returnTo
+	}
+	query := endpoint.Query()
+	if idToken != "" {
+		query.Set("id_token_hint", idToken)
+	}
+	if returnTo != "" {
+		query.Set("post_logout_redirect_uri", returnTo)
+		query.Set("client_id", c.oauth.ClientID)
+	}
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String()
 }
 
 func claimString(claims map[string]any, key string) string {

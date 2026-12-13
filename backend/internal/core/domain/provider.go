@@ -60,7 +60,9 @@ type LoginProvider struct {
 
 // ProviderIdentity is who the identity provider says the person is.
 type ProviderIdentity struct {
-	Subject       string
+	Subject string
+	// IDToken is the raw ID token, kept to end the session at the provider on logout.
+	IDToken       string
 	Email         string
 	EmailVerified bool
 	Name          string

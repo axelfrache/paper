@@ -28,6 +28,8 @@ func (u User) IsAdmin() bool {
 }
 
 type IdentityTokens struct {
+	// ProviderID names the provider added from the administration console, when the session came from one.
+	ProviderID   string
 	AccessToken  string
 	RefreshToken string
 	IDToken      string
