@@ -34,6 +34,8 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.HandleFunc("GET /api/auth/callback", authHandler.Callback)
 	mux.HandleFunc("POST /api/auth/logout", authHandler.Logout)
 	mux.Handle("GET /api/auth/me", requireAuth(auth, stdhttp.HandlerFunc(authHandler.Me)))
+	// No session hold here: ending the other sessions would wait on the very lock the hold takes.
+	mux.Handle("POST /api/account/password", requireAuth(auth, rateLimit(authLimiter, userKey, stdhttp.HandlerFunc(authHandler.ChangePassword))))
 	mux.Handle("DELETE /api/account", requireAuth(auth, stdhttp.HandlerFunc(authHandler.DeleteAccount)))
 	mux.Handle("PATCH /api/profile", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.Update), true))
 	mux.Handle("POST /api/profile/avatar", requireAuth(auth, stdhttp.HandlerFunc(profileHandler.UploadAvatar), true))

@@ -73,6 +73,14 @@ func (r *sessionRepositoryStub) DeleteByUser(_ context.Context, userID string) e
 	}
 	return nil
 }
+func (r *sessionRepositoryStub) DeleteOthers(_ context.Context, userID, keepID string) error {
+	for id, session := range r.sessions {
+		if session.User.ID == userID && id != keepID {
+			delete(r.sessions, id)
+		}
+	}
+	return nil
+}
 func (r *sessionRepositoryStub) Hold(context.Context, string, bool) (func(), error) {
 	return func() {}, nil
 }

@@ -35,6 +35,10 @@ func (p *credentialProviderStub) Lookup(_ context.Context, _ string) (domain.Use
 	return p.user, nil
 }
 
+func (p *credentialProviderStub) ChangePassword(context.Context, string, string, string) error {
+	return nil
+}
+
 func (p *credentialProviderStub) SetPassword(context.Context, string, string) error { return nil }
 
 func (p *credentialProviderStub) CreateFirstAdmin(_ context.Context, _, _, _ string) (domain.User, error) {

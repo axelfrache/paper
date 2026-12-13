@@ -1,5 +1,6 @@
 import { useBackLayer } from "../lib/useBackLayer";
 import { AdminConsole } from "./AdminConsole";
+import { ChangePassword } from "./ChangePassword";
 import { InstallPaper } from "./InstallPaper";
 import {
   LogOut,
@@ -219,6 +220,9 @@ export function AccountMenu({
           ) : null}
           {error ? <div className="account-error">{error}</div> : null}
         </section>
+        {provider === "local" && account.hasPassword !== false ? (
+          <ChangePassword />
+        ) : null}
         <InstallPaper />
         <section
           className="account-danger"

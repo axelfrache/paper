@@ -7953,3 +7953,13 @@ span.account-avatar-lg {
     height: 46px;
   }
 }
+
+.account-password form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.account-password form > strong {
+  font-size: 13px;
+}

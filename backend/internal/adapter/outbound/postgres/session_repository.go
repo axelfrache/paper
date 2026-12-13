@@ -173,6 +173,11 @@ func (r *SessionRepository) DeleteByUser(ctx context.Context, userID string) err
 	return err
 }
 
+func (r *SessionRepository) DeleteOthers(ctx context.Context, userID, keepID string) error {
+	_, err := r.pool.Exec(ctx, `delete from auth_sessions where user_id = $1 and id <> $2`, userID, keepID)
+	return err
+}
+
 func (r *SessionRepository) migrate(ctx context.Context) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {

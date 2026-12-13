@@ -45,6 +45,7 @@ func userResponse(user domain.User, profile domain.UserProfile) map[string]any {
 	return map[string]any{
 		"id": user.ID, "email": user.Email, "name": name,
 		"roles": user.Roles, "isAdmin": user.IsAdmin(), "avatarUrl": avatarURL,
+		"hasPassword": user.HasPassword,
 	}
 }
 
@@ -205,6 +206,22 @@ func (h *AuthHandler) Me(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		return
 	}
 	writeJSON(w, stdhttp.StatusOK, userResponse(user, profile))
+}
+
+func (h *AuthHandler) ChangePassword(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+	var dto struct {
+		CurrentPassword string `json:"currentPassword"`
+		NewPassword     string `json:"newPassword"`
+	}
+	if err := decodeJSON(w, r, &dto); err != nil {
+		writeError(w, err)
+		return
+	}
+	if err := h.service.ChangePassword(r.Context(), dto.CurrentPassword, dto.NewPassword); err != nil {
+		writeError(w, err)
+		return
+	}
+	w.WriteHeader(stdhttp.StatusNoContent)
 }
 
 func (h *AuthHandler) Logout(w stdhttp.ResponseWriter, r *stdhttp.Request) {

@@ -11,6 +11,8 @@ type User struct {
 	Email     string
 	Name      string
 	Roles     []string
+	// HasPassword is false for an account that only signs in through a provider.
+	HasPassword bool
 }
 
 // AdminRole is the role that grants access to instance administration.

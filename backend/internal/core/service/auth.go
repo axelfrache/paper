@@ -206,6 +206,23 @@ func (s *Auth) CompleteLogin(ctx context.Context, stateToken, state, code string
 	return domain.LoginResult{SessionToken: sessionToken, ReturnTo: login.ReturnTo, User: user}, nil
 }
 
+// ChangePassword replaces the signed-in account's password. The device that
+// changed it stays signed in; every other session of the account ends, so a
+// password that leaked cannot keep a session alive.
+func (s *Auth) ChangePassword(ctx context.Context, current, next string) error {
+	user, err := domain.RequireUser(ctx)
+	if err != nil {
+		return err
+	}
+	if s.credentials == nil {
+		return domain.NewInvalidError("Password sign-in is not enabled.")
+	}
+	if err := s.credentials.ChangePassword(ctx, user.ID, current, next); err != nil {
+		return err
+	}
+	return s.sessions.DeleteOthers(ctx, user.ID, user.SessionID)
+}
+
 // BeginFederatedLogin starts a sign-in through a provider an administrator configured.
 func (s *Auth) BeginFederatedLogin(ctx context.Context, providerID, returnTo string) (domain.LoginStart, error) {
 	if s.federation == nil {

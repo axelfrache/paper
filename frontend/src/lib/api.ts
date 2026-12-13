@@ -200,6 +200,13 @@ export function checkAuthProvider(issuerUrl: string) {
   );
 }
 
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<void>("/api/account/password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
 export function logout() {
   return request<{ redirectTo: string }>("/api/auth/logout", {
     method: "POST",

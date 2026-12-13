@@ -104,6 +104,23 @@ func (l *Local) SetPassword(ctx context.Context, id, password string) error {
 	return l.users.SetPasswordHash(ctx, id, string(hash))
 }
 
+func (l *Local) ChangePassword(ctx context.Context, id, current, next string) error {
+	record, err := l.users.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if record.PasswordHash == "" {
+		return domain.NewInvalidError("This account signs in through a provider and has no password to change.")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(record.PasswordHash), []byte(current)) != nil {
+		return domain.NewInvalidError("The current password is incorrect.")
+	}
+	if current == next {
+		return domain.NewInvalidError("The new password must be different from the current one.")
+	}
+	return l.SetPassword(ctx, id, next)
+}
+
 func (l *Local) CreateFirstAdmin(ctx context.Context, email, name, password string) (domain.User, error) {
 	normalizedEmail, err := normalizeEmail(email)
 	if err != nil {
@@ -192,7 +209,7 @@ func (l *Local) EnsureAdmin(ctx context.Context, email, name, password string) (
 const adminRole = domain.AdminRole
 
 func userFromRecord(record domain.UserRecord) domain.User {
-	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.EffectiveRoles()}
+	return domain.User{ID: record.ID, Email: record.Email, Name: record.Name, Roles: record.EffectiveRoles(), HasPassword: record.PasswordHash != ""}
 }
 
 func normalizeEmail(email string) (string, error) {
