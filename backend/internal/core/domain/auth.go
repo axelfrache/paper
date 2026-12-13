@@ -66,9 +66,13 @@ type ManagedUser struct {
 	Name    string `json:"name"`
 	IsAdmin bool   `json:"isAdmin"`
 	// AdminFromProvider means the identity provider grants the role: it cannot be removed here.
-	AdminFromProvider bool      `json:"adminFromProvider"`
-	Disabled          bool      `json:"disabled"`
-	CreatedAt         time.Time `json:"createdAt"`
+	AdminFromProvider bool `json:"adminFromProvider"`
+	// HasPassword is false for an account that only signs in through a provider.
+	HasPassword bool `json:"hasPassword"`
+	// Providers are the names of the providers this account is linked to.
+	Providers []string  `json:"providers"`
+	Disabled  bool      `json:"disabled"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // NewUserInput is an account an administrator creates by hand.

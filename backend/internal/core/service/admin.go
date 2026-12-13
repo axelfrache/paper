@@ -26,6 +26,12 @@ type Admin struct {
 	profiles    port.UserProfileRepository
 	settings    port.SettingsRepository
 	config      AdminConfig
+	directory   port.IdentityDirectory
+}
+
+// SetDirectory lets the user list show how each account signs in.
+func (s *Admin) SetDirectory(directory port.IdentityDirectory) {
+	s.directory = directory
 }
 
 func NewAdmin(users port.UserRepository, credentials port.CredentialProvider, sessions port.SessionRepository, profiles port.UserProfileRepository, settings port.SettingsRepository, config AdminConfig) *Admin {
@@ -55,11 +61,22 @@ func (s *Admin) ListUsers(ctx context.Context) ([]domain.ManagedUser, error) {
 	if err != nil {
 		return nil, err
 	}
+	var linked map[string][]string
+	if s.directory != nil {
+		if linked, err = s.directory.LinkedProviders(ctx); err != nil {
+			return nil, err
+		}
+	}
 	users := make([]domain.ManagedUser, 0, len(records))
 	for _, record := range records {
+		providers := linked[record.ID]
+		if providers == nil {
+			providers = []string{}
+		}
 		users = append(users, domain.ManagedUser{
 			ID: record.ID, Email: record.Email, Name: record.Name,
 			IsAdmin: isAdminRecord(record), AdminFromProvider: record.ClaimAdmin, Disabled: record.Disabled, CreatedAt: record.CreatedAt,
+			HasPassword: record.PasswordHash != "", Providers: providers,
 		})
 	}
 	return users, nil

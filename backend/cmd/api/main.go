@@ -217,6 +217,7 @@ func main() {
 		}
 		defer federationRepo.Close()
 		federation := service.NewFederation(federationRepo, federationRepo, localUsers, authadapter.NewOIDCConnector(), box, cfg.AuthRedirectURL)
+		adminService.SetDirectory(federationRepo)
 		authService.SetFederation(federation)
 		localAdmin = &httpadapter.LocalAdmin{Admin: adminService, Setup: setupService, Providers: federation}
 	}

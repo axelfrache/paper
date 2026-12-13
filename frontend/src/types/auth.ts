@@ -26,6 +26,10 @@ export type ManagedUser = {
   isAdmin: boolean;
   /** The identity provider grants the role, so it cannot be removed here. */
   adminFromProvider?: boolean;
+  /** False for an account that only signs in through a provider. */
+  hasPassword?: boolean;
+  /** Names of the providers this account is linked to. */
+  providers?: string[];
   disabled: boolean;
   createdAt: string;
 };
