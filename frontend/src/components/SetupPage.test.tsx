@@ -14,6 +14,7 @@ const { APIError } = await import("../lib/api");
 
 let root: Root | null = null;
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => root?.unmount());
   root = null;
   document.body.replaceChildren();
@@ -48,9 +49,7 @@ async function fillAndSubmit(host: HTMLElement) {
   await act(async () => {
     host
       .querySelector("form")
-      ?.dispatchEvent(
-        new Event("submit", { bubbles: true, cancelable: true }),
-      );
+      ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
 }
 
@@ -73,8 +72,50 @@ describe("SetupPage", () => {
     );
     const host = mount();
     await fillAndSubmit(host);
-    expect(host.querySelector(".login-error")?.textContent).toContain(
+    expect(host.querySelector(".su-error")?.textContent).toContain(
       "setup token is incorrect",
     );
+  });
+
+  it("shows the command for where Paper runs and copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const host = mount();
+    expect(host.querySelector(".su-code code")?.textContent).toContain(
+      "docker compose logs paper",
+    );
+    const tab = [
+      ...host.querySelectorAll<HTMLButtonElement>("[role=tab]"),
+    ].find((item) => item.textContent === "Debian or Proxmox")!;
+    await act(async () => tab.click());
+    expect(host.querySelector(".su-code code")?.textContent).toContain(
+      "journalctl -u paper",
+    );
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>("[aria-label='Copy command']")!
+        .click();
+    });
+    expect(writeText).toHaveBeenCalledWith(
+      'journalctl -u paper | grep "setup token"',
+    );
+  });
+
+  it("can show the password and rates it as it is typed", async () => {
+    const host = mount();
+    const password = host.querySelector<HTMLInputElement>("#su-password")!;
+    expect(password.type).toBe("password");
+    type(password, "abc");
+    expect(host.querySelector(".su-meter-text")?.textContent).toContain(
+      "at least 8",
+    );
+    type(password, "correct horse battery");
+    expect(host.querySelectorAll(".su-meter i.f")).toHaveLength(3);
+    await act(async () =>
+      host
+        .querySelector<HTMLButtonElement>("[aria-label='Show password']")!
+        .click(),
+    );
+    expect(password.type).toBe("text");
   });
 });

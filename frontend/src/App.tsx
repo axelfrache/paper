@@ -129,7 +129,14 @@ export default function App() {
   }
 
   if (!user && config.setupRequired) {
-    return <SetupPage />;
+    return (
+      <SetupPage
+        theme={theme}
+        onToggleTheme={() =>
+          setTheme((current) => (current === "dark" ? "light" : "dark"))
+        }
+      />
+    );
   }
 
   if (!user) {
