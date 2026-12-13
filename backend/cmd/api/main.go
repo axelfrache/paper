@@ -61,6 +61,7 @@ func main() {
 	authCfg := service.AuthConfig{
 		Secret: cfg.AuthSecret, RegistrationEnabled: cfg.AuthRegistration,
 		PostLogoutRedirectURL: cfg.AuthPublicURL,
+		ProviderSessionTTL:    cfg.AuthProviderSessionTTL,
 	}
 	var authService *service.Auth
 	var local *authadapter.Local

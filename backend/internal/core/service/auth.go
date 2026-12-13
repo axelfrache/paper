@@ -21,8 +21,11 @@ import (
 )
 
 type AuthConfig struct {
-	Secret                string
-	SessionTTL            time.Duration
+	Secret     string
+	SessionTTL time.Duration
+	// ProviderSessionTTL is how long a sign-in through an OpenID Connect provider lasts. The provider
+	// can disable someone without Paper knowing, so these sessions are shorter; zero means SessionTTL.
+	ProviderSessionTTL    time.Duration
 	LoginTTL              time.Duration
 	RegistrationEnabled   bool
 	PostLogoutRedirectURL string
@@ -79,6 +82,9 @@ func newAuth(sessions port.SessionRepository, config AuthConfig) (*Auth, error) 
 	}
 	if config.SessionTTL <= 0 {
 		config.SessionTTL = 30 * 24 * time.Hour
+	}
+	if config.ProviderSessionTTL <= 0 {
+		config.ProviderSessionTTL = config.SessionTTL
 	}
 	if config.LoginTTL <= 0 {
 		config.LoginTTL = 30 * time.Minute
@@ -266,7 +272,7 @@ func (s *Auth) completeFederated(ctx context.Context, login loginState, code str
 	}
 	// The sealed token lets logout end the session at the provider too. It is
 	// never used to refresh anything: the account is read again at each request.
-	sessionToken, err := s.createSession(ctx, user, domain.IdentityTokens{ProviderID: login.ProviderID, IDToken: idToken})
+	sessionToken, err := s.createSessionFor(ctx, user, domain.IdentityTokens{ProviderID: login.ProviderID, IDToken: idToken}, s.config.ProviderSessionTTL)
 	if err != nil {
 		return domain.LoginResult{}, err
 	}
@@ -307,6 +313,10 @@ func (s *Auth) passwordSession(ctx context.Context, user domain.User, returnTo s
 }
 
 func (s *Auth) createSession(ctx context.Context, user domain.User, tokens domain.IdentityTokens) (string, error) {
+	return s.createSessionFor(ctx, user, tokens, s.config.SessionTTL)
+}
+
+func (s *Auth) createSessionFor(ctx context.Context, user domain.User, tokens domain.IdentityTokens, ttl time.Duration) (string, error) {
 	tokenEnvelope := ""
 	if tokens != (domain.IdentityTokens{}) {
 		sealed, err := s.seal(tokens)
@@ -324,7 +334,7 @@ func (s *Auth) createSession(ctx context.Context, user domain.User, tokens domai
 		ID:            hashToken(sessionToken),
 		User:          user,
 		TokenEnvelope: tokenEnvelope,
-		ExpiresAt:     now.Add(s.config.SessionTTL),
+		ExpiresAt:     now.Add(ttl),
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}

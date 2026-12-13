@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/auth"
 	"github.com/axelfrache/paper/backend/internal/adapter/outbound/memory"
@@ -381,5 +382,51 @@ func TestLogoutOfAPasswordSessionOrOfARemovedProviderStaysInPaper(t *testing.T) 
 	}
 	if redirect, _ := service.Logout(context.Background(), federated.SessionToken); redirect != "https://paper.example" {
 		t.Fatalf("a session of a removed provider went to %q", redirect)
+	}
+}
+
+func TestProviderSessionsEndSoonerThanPasswordSessions(t *testing.T) {
+	f := newFederationFixture(t)
+	f.addProvider(t, domain.AuthProviderInput{AutoCreate: true})
+	if _, err := auth.NewLocal(f.users).Register(context.Background(), "pw@example.com", "", "first-password"); err != nil {
+		t.Fatal(err)
+	}
+	f.connector.identity = domain.ProviderIdentity{Subject: "s", Email: "ada@example.com", EmailVerified: true}
+	sessions := newSessionRepositoryStub()
+	service, err := NewCredentialAuth("local", auth.NewLocal(f.users), sessions, AuthConfig{
+		Secret: "test-secret", SessionTTL: 30 * 24 * time.Hour, ProviderSessionTTL: 24 * time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetFederation(f.federation)
+	lifetime := func(token string) time.Duration {
+		session := sessions.sessions[hashToken(token)]
+		return session.ExpiresAt.Sub(session.CreatedAt)
+	}
+
+	password, err := service.LoginWithPassword(context.Background(), "pw@example.com", "first-password", "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lifetime(password.SessionToken); got != 30*24*time.Hour {
+		t.Fatalf("a password session lasts %v", got)
+	}
+	start, _ := service.BeginFederatedLogin(context.Background(), "keycloak", "/")
+	target, _ := url.Parse(start.URL)
+	federated, err := service.CompleteLogin(context.Background(), start.StateToken, target.Query().Get("state"), "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := lifetime(federated.SessionToken); got != 24*time.Hour {
+		t.Fatalf("a provider session lasts %v", got)
+	}
+
+	same, err := NewCredentialAuth("local", auth.NewLocal(f.users), newSessionRepositoryStub(), AuthConfig{Secret: "test-secret", SessionTTL: 48 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same.config.ProviderSessionTTL != 48*time.Hour {
+		t.Fatalf("an unset provider length should follow the normal one, got %v", same.config.ProviderSessionTTL)
 	}
 }
