@@ -185,11 +185,15 @@ export default function App() {
       user={user}
       authProvider={config.provider}
       aiEnabled={config.aiEnabled}
-      onLogout={async () => {
-        const result = await logout();
-        await localClear();
-        window.location.assign(result.redirectTo || "/");
-      }}
+      onLogout={
+        config.proxySignIn
+          ? undefined
+          : async () => {
+              const result = await logout();
+              await localClear();
+              window.location.assign(result.redirectTo || "/");
+            }
+      }
     />
   );
 }

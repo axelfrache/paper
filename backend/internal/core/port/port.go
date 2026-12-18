@@ -109,6 +109,9 @@ type AuthService interface {
 	BeginFederatedLogin(ctx context.Context, providerID, returnTo string) (domain.LoginStart, error)
 	HoldSession(ctx context.Context, sessionToken string, write bool) (func(), error)
 	Authenticate(ctx context.Context, sessionToken string) (domain.User, error)
+	// SignInWithProxy returns the session of the person a trusted proxy vouches for:
+	// sessionToken when it already belongs to them, otherwise a new one.
+	SignInWithProxy(ctx context.Context, assertion, sessionToken string) (string, error)
 	Logout(ctx context.Context, sessionToken string) (string, error)
 }
 
@@ -118,6 +121,12 @@ type IdentityProvider interface {
 	Exchange(ctx context.Context, code, verifier, nonce string) (domain.User, domain.IdentityTokens, error)
 	Refresh(ctx context.Context, tokens domain.IdentityTokens) (domain.IdentityTokens, error)
 	LogoutURL(idToken, returnTo string) string
+}
+
+// AssertionVerifier checks the signed token a trusted proxy adds to every request
+// and reads the identity it vouches for.
+type AssertionVerifier interface {
+	Verify(ctx context.Context, assertion string) (domain.ProviderIdentity, error)
 }
 
 type CredentialProvider interface {

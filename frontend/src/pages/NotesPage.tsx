@@ -87,7 +87,7 @@ export function NotesPage({
   user: AuthUser;
   aiEnabled: boolean;
   authProvider: "local" | "oidc" | "dev";
-  onLogout: () => Promise<void>;
+  onLogout?: () => Promise<void>;
 }) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -1071,7 +1071,7 @@ export function NotesPage({
         }}
         user={user}
         authProvider={authProvider}
-        onLogout={async () => { await prepareNavigation(); clearThreads(user.id); await onLogout(); }}
+        onLogout={onLogout && (async () => { await prepareNavigation(); clearThreads(user.id); await onLogout(); })}
         onInviteCountChange={setInviteCount}
         onInviteAccepted={(noteId) =>
           void listNotes()

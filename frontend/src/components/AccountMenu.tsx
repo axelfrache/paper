@@ -25,7 +25,7 @@ import type { AuthUser } from "../types/auth";
 type AccountMenuProps = {
   user: AuthUser;
   provider?: "local" | "oidc" | "dev";
-  onLogout: () => Promise<void>;
+  onLogout?: () => Promise<void>;
 };
 
 export function AccountMenu({
@@ -289,16 +289,18 @@ export function AccountMenu({
             </div>
           )}
         </section>
-        <footer>
-          <button
-            type="button"
-            onClick={() =>
-              void onLogout().catch(() => setError("Could not sign out"))
-            }
-          >
-            <LogOut size={14} /> Sign out
-          </button>
-        </footer>
+        {onLogout ? (
+          <footer>
+            <button
+              type="button"
+              onClick={() =>
+                void onLogout().catch(() => setError("Could not sign out"))
+              }
+            >
+              <LogOut size={14} /> Sign out
+            </button>
+          </footer>
+        ) : null}
       </dialog>
       {administering ? (
         <AdminConsole

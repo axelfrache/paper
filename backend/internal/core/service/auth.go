@@ -42,6 +42,7 @@ type Auth struct {
 	// registration decides at request time whether sign-ups are open.
 	registration func(context.Context) bool
 	federation   port.Federation
+	proxy        *TrustedProxy
 	// setupRequired reports whether the instance still waits for its first account.
 	setupRequired func(context.Context) bool
 }

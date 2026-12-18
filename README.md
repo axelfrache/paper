@@ -66,6 +66,27 @@ See [.env.example](.env.example) for all settings. Docker Compose reads `.env`: 
 
 With `AUTH_PROVIDER=local`, a fresh instance asks for its first administrator: open Paper and use the setup token printed in the server log. Administrators then manage accounts from **Account → Administration** (add a user with a generated password or invite them with a link, promote, disable, reset a password, delete, open or close sign-ups). Administrators can also add OpenID Connect providers (Keycloak, Authentik, Google…) from **Account → Administration → Sign-in**: set the issuer URL, client ID and secret, register the redirect URI the form shows, and optionally map a role claim to the administrator role. People then get a "Continue with…" button on the sign-in screen. Sessions opened through a provider last 24 hours by default (`AUTH_PROVIDER_SESSION_HOURS`), because Paper cannot know when the provider disables someone; a password sign-in lasts 30 days. Signing out of Paper also ends the session at the provider when it has a logout page; for Keycloak, add your Paper address to the client's valid post logout redirect URIs so the browser can come back. Client secrets are encrypted with a key derived from `AUTH_SESSION_SECRET`, so changing that secret means entering them again. If every administrator is locked out, `paper admin recover <email>` makes an account an enabled administrator again with a new password.
 
+### Sign in through a proxy
+
+When Paper sits behind a proxy that adds a signed JWT to every request, such as Teleport application access, Cloudflare Access or Pomerium, people can open Paper already signed in, as Grafana does with `auth.jwt`. It needs `AUTH_PROVIDER=local` and these settings:
+
+| Setting | Meaning | Teleport |
+| --- | --- | --- |
+| `AUTH_JWT_HEADER` | Header carrying the JWT. Setting it turns the feature on. | `Teleport-Jwt-Assertion` |
+| `AUTH_JWT_JWKS_URL` | Where the proxy publishes its signing keys. | `https://<proxy>/.well-known/jwks.json` |
+| `AUTH_JWT_ISSUER` | Expected `iss` claim. | The cluster name, without `https://` |
+| `AUTH_JWT_AUDIENCE` | Expected `aud` claim, so a token issued for another application is refused. | The application's `uri` in Teleport |
+| `AUTH_JWT_EMAIL_CLAIM` | Claim holding the email (`email` by default). Dotted paths reach nested claims. | `username`, or `traits.email` when the SSO connector maps it |
+| `AUTH_JWT_EMAIL_DOMAIN` | Completes a claim value without `@` into an email. | Your users' domain |
+| `AUTH_JWT_NAME_CLAIM`, `AUTH_JWT_ROLES_CLAIM` | Claims for the display name (`name`) and the roles (`roles`). | Defaults |
+| `AUTH_JWT_ADMIN_ROLES` | Roles, comma-separated, that make someone an administrator. | For example `global-admin` |
+| `AUTH_JWT_AUTO_CREATE` | Create an account for someone Paper does not know yet (off by default). | |
+| `AUTH_JWT_ALLOWED_DOMAINS` | Email domains allowed to sign in, comma-separated; empty allows all. | |
+
+Accounts are matched by email, so an existing account, the first administrator's included, is used as soon as its owner comes through the proxy. Until that first administrator exists, the proxy signs nobody in. Sessions last `AUTH_PROVIDER_SESSION_HOURS` and Sign out is hidden, since the proxy would sign the person in again on the next request. A JWT that does not verify is ignored and logged, and password sign-in keeps working, so a misconfigured proxy does not lock administrators out.
+
+To read the claims your proxy sends, point the application at a page that prints request headers (for example `traefik/whoami`) for a moment and decode the JWT. Teleport's `iss` is its cluster name and its `aud` is the application's `uri`, neither of which appears in `/.well-known/openid-configuration`.
+
 ### AI
 
 Ask Paper uses chat completions with tool calling and JSON-schema responses on `openai-compatible` and `ai-gateway`, so the chosen model must support both. In the all-notes scope the model searches and reads notes through read-only tools that Paper runs with the current user's permissions, and only quoted passages found in what was actually sent are shown. `ollama` keeps the single-prompt behaviour.
