@@ -44,6 +44,18 @@ type Config struct {
 	AuthLocalAdminEmail    string
 	AuthLocalAdminName     string
 	AuthLocalAdminPassword string
+	// AuthJWTHeader names the header where a trusted proxy puts its signed assertion; empty disables it.
+	AuthJWTHeader          string
+	AuthJWTJWKSURL         string
+	AuthJWTIssuer          string
+	AuthJWTAudience        string
+	AuthJWTEmailClaim      string
+	AuthJWTEmailDomain     string
+	AuthJWTNameClaim       string
+	AuthJWTRolesClaim      string
+	AuthJWTAdminRoles      []string
+	AuthJWTAutoCreate      bool
+	AuthJWTAllowedDomains  []string
 	RateLimitEnabled       bool
 	TrustProxy             bool
 	RateLimitAuthPerMinute int
@@ -105,6 +117,17 @@ func Load() Config {
 		AuthLocalAdminEmail:    getEnv("AUTH_LOCAL_ADMIN_EMAIL", ""),
 		AuthLocalAdminName:     getEnv("AUTH_LOCAL_ADMIN_NAME", "Administrator"),
 		AuthLocalAdminPassword: os.Getenv("AUTH_LOCAL_ADMIN_PASSWORD"),
+		AuthJWTHeader:          getEnv("AUTH_JWT_HEADER", ""),
+		AuthJWTJWKSURL:         getEnv("AUTH_JWT_JWKS_URL", ""),
+		AuthJWTIssuer:          getEnv("AUTH_JWT_ISSUER", ""),
+		AuthJWTAudience:        getEnv("AUTH_JWT_AUDIENCE", ""),
+		AuthJWTEmailClaim:      getEnv("AUTH_JWT_EMAIL_CLAIM", "email"),
+		AuthJWTEmailDomain:     getEnv("AUTH_JWT_EMAIL_DOMAIN", ""),
+		AuthJWTNameClaim:       getEnv("AUTH_JWT_NAME_CLAIM", "name"),
+		AuthJWTRolesClaim:      getEnv("AUTH_JWT_ROLES_CLAIM", "roles"),
+		AuthJWTAdminRoles:      splitOrigins(getEnv("AUTH_JWT_ADMIN_ROLES", "")),
+		AuthJWTAutoCreate:      getBool("AUTH_JWT_AUTO_CREATE", false),
+		AuthJWTAllowedDomains:  splitOrigins(getEnv("AUTH_JWT_ALLOWED_DOMAINS", "")),
 		RateLimitEnabled:       getBool("RATE_LIMIT_ENABLED", true),
 		TrustProxy:             getBool("TRUST_PROXY", false),
 		RateLimitAuthPerMinute: getInt("RATE_LIMIT_AUTH_PER_MINUTE", 10),

@@ -108,6 +108,9 @@ func main() {
 	default:
 		log.Fatalf("unsupported AUTH_PROVIDER %q", cfg.AuthProvider)
 	}
+	if cfg.AuthJWTHeader != "" && cfg.AuthProvider != "local" {
+		log.Fatal("AUTH_JWT_HEADER requires AUTH_PROVIDER=local")
+	}
 	if err != nil {
 		log.Fatalf("auth configuration failed: %v", err)
 	}
@@ -229,6 +232,18 @@ func main() {
 		adminService.SetDirectory(federationRepo)
 		federation.SetAudit(audit)
 		authService.SetFederation(federation)
+		if cfg.AuthJWTHeader != "" {
+			if cfg.AuthJWTJWKSURL == "" || cfg.AuthJWTIssuer == "" || cfg.AuthJWTAudience == "" {
+				log.Fatal("AUTH_JWT_JWKS_URL, AUTH_JWT_ISSUER and AUTH_JWT_AUDIENCE are required when AUTH_JWT_HEADER is set")
+			}
+			authService.SetTrustedProxy(service.NewTrustedProxy(authadapter.NewAssertion(authadapter.AssertionConfig{
+				JWKSURL: cfg.AuthJWTJWKSURL, Issuer: cfg.AuthJWTIssuer, Audience: cfg.AuthJWTAudience,
+				EmailClaim: cfg.AuthJWTEmailClaim, EmailDomain: cfg.AuthJWTEmailDomain,
+				NameClaim: cfg.AuthJWTNameClaim, RolesClaim: cfg.AuthJWTRolesClaim,
+			}), localUsers, service.TrustedProxyConfig{
+				AdminRoles: cfg.AuthJWTAdminRoles, AutoCreate: cfg.AuthJWTAutoCreate, AllowedDomains: cfg.AuthJWTAllowedDomains,
+			}))
+		}
 		invitationRepo, ierr := postgres.NewInvitationRepository(startupCtx, cfg.DatabaseURL)
 		if ierr != nil {
 			log.Fatalf("invitation database connection failed: %v", ierr)
@@ -243,6 +258,7 @@ func main() {
 	router := httpadapter.NewRouter(noteService, imageService, authService, profileService, liveService, linkpreview.New(), httpadapter.AuthHTTPConfig{
 		CookieSecure: cfg.AuthCookieSecure,
 		AIEnabled:    aiEnabled,
+		ProxyHeader:  cfg.AuthJWTHeader,
 	}, httpadapter.RateLimitConfig{
 		Enabled:       cfg.RateLimitEnabled,
 		TrustProxy:    cfg.TrustProxy,

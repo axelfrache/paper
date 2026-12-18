@@ -21,6 +21,8 @@ const callbackPath = "/api/auth/callback"
 type AuthHTTPConfig struct {
 	CookieSecure bool
 	AIEnabled    bool
+	// ProxyHeader carries the signed assertion of a trusted proxy; empty disables proxy sign-in.
+	ProxyHeader string
 }
 
 type AuthHandler struct {
@@ -57,6 +59,8 @@ func (h *AuthHandler) Config(w stdhttp.ResponseWriter, r *stdhttp.Request) {
 		"setupRequired":       config.SetupRequired,
 		"providers":           providersOrEmpty(config.Providers),
 		"aiEnabled":           h.config.AIEnabled,
+		// Signing out would only last until the next request: the proxy signs the person in again.
+		"proxySignIn": h.config.ProxyHeader != "" && r.Header.Get(h.config.ProxyHeader) != "",
 	})
 }
 

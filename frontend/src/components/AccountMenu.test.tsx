@@ -163,3 +163,32 @@ it.each([true, false])(
     }
   },
 );
+
+it.each([true, false])(
+  "shows Sign out only when it can sign out (%s)",
+  (canSignOut) => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <AccountMenu
+          user={{
+            id: "a",
+            email: "a@example.com",
+            name: "A",
+            roles: [],
+            isAdmin: false,
+            avatarUrl: null,
+          }}
+          onLogout={canSignOut ? async () => {} : undefined}
+        />,
+      ),
+    );
+    expect(
+      [...host.querySelectorAll("button")].some((b) =>
+        b.textContent?.includes("Sign out"),
+      ),
+    ).toBe(canSignOut);
+  },
+);

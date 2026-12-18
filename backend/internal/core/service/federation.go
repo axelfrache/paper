@@ -212,15 +212,7 @@ func (s *Federation) adopt(ctx context.Context, provider domain.AuthProvider, id
 		if !provider.AutoCreate {
 			return domain.UserRecord{}, domain.NewForbiddenError("You do not have access yet. Ask an administrator to create your account.")
 		}
-		now := s.now().UTC()
-		name := strings.TrimSpace(identity.Name)
-		if name == "" {
-			name = identity.Email[:strings.IndexByte(identity.Email, '@')]
-		}
-		record = domain.UserRecord{
-			ID: newAccountID(), Email: identity.Email, Name: name,
-			Roles: []string{}, CreatedAt: now, UpdatedAt: now,
-		}
+		record = newExternalAccount(identity, s.now())
 		if err := s.users.Create(ctx, record); err != nil {
 			return domain.UserRecord{}, err
 		}
@@ -245,6 +237,20 @@ func contains(values []string, wanted string) bool {
 		}
 	}
 	return false
+}
+
+// newExternalAccount is the account of someone an external identity vouched for, named after
+// the local part of their email when the identity carries no name.
+func newExternalAccount(identity domain.ProviderIdentity, now time.Time) domain.UserRecord {
+	now = now.UTC()
+	name := strings.TrimSpace(identity.Name)
+	if name == "" {
+		name = identity.Email[:strings.IndexByte(identity.Email, '@')]
+	}
+	return domain.UserRecord{
+		ID: newAccountID(), Email: identity.Email, Name: name,
+		Roles: []string{}, CreatedAt: now, UpdatedAt: now,
+	}
 }
 
 func newAccountID() string {

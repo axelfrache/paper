@@ -110,7 +110,7 @@ func NewRouter(notes port.NoteService, images port.NoteImageService, auth port.A
 	mux.Handle("/api/", stdhttp.NotFoundHandler())
 	mux.Handle("/", newSPAHandler(embeddedFrontend()))
 
-	return cors(allowedOrigins)(rateLimitAPI(apiLimiter, clientIP, mux))
+	return cors(allowedOrigins)(rateLimitAPI(apiLimiter, clientIP, authHandler.signInWithProxy(mux)))
 }
 
 // NewServer builds the API server. writeTimeout must stay above the AI client's own

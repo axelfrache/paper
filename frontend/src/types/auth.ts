@@ -6,6 +6,8 @@ export type AuthConfig = {
   /** External sign-in options an administrator configured. */
   providers?: LoginProvider[];
   aiEnabled: boolean;
+  /** A trusted proxy signed this browser in: signing out of Paper would not last. */
+  proxySignIn?: boolean;
 };
 
 export type AuthUser = {

@@ -23,7 +23,7 @@ type SidebarProps = {
   onToggleCollapse: () => void;
   user: AuthUser;
   authProvider: "local" | "oidc" | "dev";
-  onLogout: () => Promise<void>;
+  onLogout?: () => Promise<void>;
   onInviteAccepted: (noteId: string) => void;
   onInviteCountChange: (count: number) => void;
   onResizeStart: (event: PointerEvent<HTMLDivElement>) => void;
